@@ -30,3 +30,12 @@ Les autres crates sont créées quand leur premier code arrive :
 - `player` ne doit avoir ni `bevy_egui` ni `egui` dans son graphe. La CI le vérifie avec `cargo tree -p player`.
 - Rapier est ajouté une seule fois, par `SimulationPlugin`.
 - Le module `engine_runtime::spike` est temporaire. Il contient la scène codée en dur du spike M0 et disparaît à M1, quand les scènes sont lues depuis le projet.
+
+## Mise à jour du 2026-11-30
+
+- `engine-core` existe : schéma de scène, composants typés, validation, écriture atomique, fichier projet.
+- Le module `spike` est supprimé. Le runtime charge la scène principale du projet.
+- Deux crates ajoutées pour Studio (ADR 0004) : `engine-editor-api` (session d'éditeur, sans unsafe hors du handle de vue) et `engine-ffi` (ABI C).
+- `bevy_winit` n'est plus une feature commune : seuls `player` et `engine-editor` l'activent.
+- `engine-editor` (egui) est gelé et sera supprimé à la fin de M2.
+- `engine-platform`, cité par le document Studio, n'est pas créée : elle n'aurait aucun code aujourd'hui.

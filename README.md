@@ -2,54 +2,74 @@
 
 Moteur 3D natif pour développeurs indépendants, écrit en Rust sur Bevy. Cibles : Windows x64 et macOS ARM64. Le jeu de référence est Project Island.
 
-État : jalon M0 (spike technique). Voir `docs/STATUS.md` pour ce qui est réellement vérifié.
+Développé par Deedoo Labs. L'éditeur s'appelle D2O Studio : une application macOS native en SwiftUI et AppKit, dans laquelle le moteur Rust dessine avec Metal.
+
+État : spike natif validé sur macOS ARM64. Voir `docs/STATUS.md` pour ce qui est réellement vérifié.
 
 ## Documents
 
-- `docs/CAHIER_DES_CHARGES.md` : la référence du projet
+- `docs/STUDIO_MAC_FIRST_UI_UX.md` : référence pour l'éditeur, l'UI/UX et les plateformes
+- `docs/CAHIER_DES_CHARGES.md` : référence pour le moteur et Project Island
 - `docs/PLAN.md` : tâches par jalon
-- `docs/STATUS.md` : vérifications exécutées, limites et blocages
+- `docs/STATUS.md` : vérifications exécutées, mesures, limites
 - `docs/adr/` : décisions techniques
 
 ## Prérequis
 
+- macOS 14 ou plus récent, Apple Silicon
+- Xcode (compilateur Swift et outils en ligne de commande)
 - rustup (la toolchain épinglée dans `rust-toolchain.toml` s'installe toute seule)
-- un compilateur C : Xcode Command Line Tools sur macOS, MSVC Build Tools sur Windows
 
-## Lancer
-
-Depuis la racine du dépôt :
+## D2O Studio
 
 ```bash
-cargo run -p engine-editor
+scripts/build-studio.sh
 ```
+
+```bash
+"dist/D2O Studio.app/Contents/MacOS/D2OStudio" --project examples/basic-scene
+```
+
+Auto-test : l'application pilote sa fenêtre (resize, entrées, minimisation, plein écran), écrit un rapport et quitte avec un code d'erreur si un contrôle échoue.
+
+```bash
+"dist/D2O Studio.app/Contents/MacOS/D2OStudio" --project examples/basic-scene --self-test "$PWD/artifacts/studio-selftest.json"
+```
+
+## Runtime seul
 
 ```bash
 cargo run -p player
 ```
 
-Les deux ouvrent le projet `examples/m0-spike`. L'option `--project <dossier>` en choisit un autre.
+```bash
+cargo run -p player -- --smoke-frames 240 --screenshot artifacts/player.png
+```
 
-## Vérifier
+## Tests
 
 ```bash
 cargo test --workspace
 ```
 
-Test de fumée avec fenêtre : la scène tourne 240 images, se contrôle elle-même, enregistre une capture puis quitte avec un code d'erreur si un contrôle échoue.
-
 ```bash
-cargo run -p player -- --smoke-frames 240 --screenshot artifacts/player.png
+scripts/build-studio.sh test
 ```
 
 ## Organisation
 
 ```text
 crates/
-  engine-scripting/   VM JavaScript (QuickJS), budget de temps et limite mémoire
-  engine-runtime/     boucle fixe, physique, hôte de scripts
-  engine-editor/      éditeur (egui)
-  player/             runtime sans éditeur
-examples/m0-spike/    projet du spike M0
-tools/                scripts de génération d'assets de test
+  engine-core/         format de scène, validation, écriture atomique
+  engine-scripting/    VM JavaScript (QuickJS)
+  engine-runtime/      boucle fixe, physique, chargement de scène
+  engine-editor-api/   session d'éditeur pilotée par l'hôte
+  engine-ffi/          ABI C pour Studio (include/d2o_engine.h)
+  player/              runtime sans éditeur
+  engine-editor/       ancien éditeur egui, gelé (ADR 0004)
+studio/macos/          D2O Studio (SwiftUI, AppKit)
+examples/basic-scene/  scène d'exemple
+templates/empty-3d/    modèle de projet vide
+scripts/               build de Studio
+tools/                 génération d'assets de test
 ```

@@ -19,12 +19,12 @@ pub struct LaunchOptions {
     pub smoke: Option<SmokeOptions>,
 }
 
-pub const USAGE: &str = "options:\n  --project <dir>       project folder (default: examples/m0-spike)\n  --smoke-frames <n>    run n frames, check the scene, then exit\n  --screenshot <file>   with --smoke-frames, save a PNG of the window";
+pub const USAGE: &str = "options:\n  --project <dir>       project folder (default: examples/basic-scene)\n  --smoke-frames <n>    run n frames, check the scene, then exit\n  --screenshot <file>   with --smoke-frames, save a PNG of the window";
 
 impl LaunchOptions {
     /// Parses the arguments that follow the program name.
     pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
-        let mut project = PathBuf::from("examples/m0-spike");
+        let mut project = PathBuf::from("examples/basic-scene");
         let mut frames = None;
         let mut screenshot = None;
 

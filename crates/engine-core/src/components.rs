@@ -1,0 +1,264 @@
+//! Typed data of the built-in components, as stored in scene files.
+//!
+//! Units: meters, seconds, radians. Y is up, -Z is forward.
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use crate::paths::validate_relative;
+
+/// A built-in component with a fixed name in the `components` map of an object.
+pub trait ComponentData: Serialize + DeserializeOwned {
+    const NAME: &'static str;
+
+    /// Checks the values beyond what the JSON shape guarantees.
+    fn validate(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn finite(label: &str, values: &[f32]) -> Result<(), String> {
+    if values.iter().all(|value| value.is_finite()) {
+        Ok(())
+    } else {
+        Err(format!("{label} must be finite"))
+    }
+}
+
+fn positive(label: &str, value: f32) -> Result<(), String> {
+    if value.is_finite() && value > 0.0 {
+        Ok(())
+    } else {
+        Err(format!("{label} must be greater than 0"))
+    }
+}
+
+/// Local transform. `rotation` is a quaternion `[x, y, z, w]`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TransformData {
+    pub position: [f32; 3],
+    pub rotation: [f32; 4],
+    pub scale: [f32; 3],
+}
+
+impl Default for TransformData {
+    fn default() -> Self {
+        Self {
+            position: [0.0; 3],
+            rotation: [0.0, 0.0, 0.0, 1.0],
+            scale: [1.0; 3],
+        }
+    }
+}
+
+impl ComponentData for TransformData {
+    const NAME: &'static str = "Transform";
+
+    fn validate(&self) -> Result<(), String> {
+        finite("position", &self.position)?;
+        finite("rotation", &self.rotation)?;
+        finite("scale", &self.scale)?;
+        let length_squared: f32 = self.rotation.iter().map(|v| v * v).sum();
+        if length_squared < 1e-6 {
+            return Err("rotation quaternion has zero length".into());
+        }
+        Ok(())
+    }
+}
+
+/// Built-in meshes. Each fits in a 1 m box before the transform scale:
+/// the cube is 1 m wide, the sphere has a 0.5 m radius, the plane is 1 x 1 m
+/// facing up, capsule and cylinder are 1 m tall with a 0.25 m and 0.5 m radius.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PrimitiveShape {
+    Cube,
+    Sphere,
+    Plane,
+    Capsule,
+    Cylinder,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MeshSource {
+    /// `{"primitive": "cube"}`
+    Primitive(PrimitiveShape),
+    /// `{"model": "models/gem.glb"}`: first scene of a glTF file, path relative to `assets/`.
+    Model(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MeshRendererData {
+    pub mesh: MeshSource,
+    /// sRGB color `[r, g, b, a]`, 0 to 1. Ignored for models.
+    #[serde(default = "white")]
+    pub color: [f32; 4],
+}
+
+fn white() -> [f32; 4] {
+    [1.0; 4]
+}
+
+impl ComponentData for MeshRendererData {
+    const NAME: &'static str = "MeshRenderer";
+
+    fn validate(&self) -> Result<(), String> {
+        finite("color", &self.color)?;
+        match &self.mesh {
+            MeshSource::Model(path) => validate_relative(path),
+            MeshSource::Primitive(_) => Ok(()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CameraData {
+    /// Vertical field of view in radians.
+    pub fov_y: f32,
+    pub near: f32,
+    pub far: f32,
+}
+
+impl Default for CameraData {
+    fn default() -> Self {
+        Self {
+            fov_y: std::f32::consts::FRAC_PI_4,
+            near: 0.1,
+            far: 1000.0,
+        }
+    }
+}
+
+impl ComponentData for CameraData {
+    const NAME: &'static str = "Camera";
+
+    fn validate(&self) -> Result<(), String> {
+        positive("near", self.near)?;
+        if !(self.fov_y > 0.0 && self.fov_y < std::f32::consts::PI) {
+            return Err("fovY must be between 0 and pi radians".into());
+        }
+        if !(self.far.is_finite() && self.far > self.near) {
+            return Err("far must be greater than near".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DirectionalLightData {
+    pub color: [f32; 3],
+    /// Illuminance in lux.
+    pub illuminance: f32,
+    pub shadows: bool,
+}
+
+impl Default for DirectionalLightData {
+    fn default() -> Self {
+        Self {
+            color: [1.0; 3],
+            illuminance: 10_000.0,
+            shadows: true,
+        }
+    }
+}
+
+impl ComponentData for DirectionalLightData {
+    const NAME: &'static str = "DirectionalLight";
+
+    fn validate(&self) -> Result<(), String> {
+        finite("color", &self.color)?;
+        if !(self.illuminance.is_finite() && self.illuminance >= 0.0) {
+            return Err("illuminance must be 0 or more".into());
+        }
+        Ok(())
+    }
+}
+
+/// Collider shapes, before the transform scale.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ColliderShape {
+    /// Full size on each axis.
+    Box {
+        size: [f32; 3],
+    },
+    Sphere {
+        radius: f32,
+    },
+    /// Upright capsule. `height` is the total height, caps included.
+    Capsule {
+        radius: f32,
+        height: f32,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ColliderData {
+    pub shape: ColliderShape,
+    /// A sensor detects overlaps without blocking.
+    #[serde(default)]
+    pub sensor: bool,
+}
+
+impl ComponentData for ColliderData {
+    const NAME: &'static str = "Collider";
+
+    fn validate(&self) -> Result<(), String> {
+        match self.shape {
+            ColliderShape::Box { size } => {
+                for value in size {
+                    positive("box size", value)?;
+                }
+                Ok(())
+            }
+            ColliderShape::Sphere { radius } => positive("radius", radius),
+            ColliderShape::Capsule { radius, height } => {
+                positive("radius", radius)?;
+                if !(height.is_finite() && height >= 2.0 * radius) {
+                    return Err("capsule height must be at least twice its radius".into());
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BodyKind {
+    Static,
+    Dynamic,
+    Kinematic,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RigidBodyData {
+    #[serde(rename = "type")]
+    pub kind: BodyKind,
+}
+
+impl ComponentData for RigidBodyData {
+    const NAME: &'static str = "RigidBody";
+}
+
+/// Validates the JSON of a built-in component. Unknown names are accepted:
+/// they belong to a newer engine or to a plugin and must be preserved.
+pub fn validate_component(name: &str, value: &serde_json::Value) -> Result<(), String> {
+    fn check<T: ComponentData>(value: &serde_json::Value) -> Result<(), String> {
+        let data: T = serde_json::from_value(value.clone()).map_err(|error| error.to_string())?;
+        data.validate()
+    }
+    match name {
+        TransformData::NAME => check::<TransformData>(value),
+        MeshRendererData::NAME => check::<MeshRendererData>(value),
+        CameraData::NAME => check::<CameraData>(value),
+        DirectionalLightData::NAME => check::<DirectionalLightData>(value),
+        ColliderData::NAME => check::<ColliderData>(value),
+        RigidBodyData::NAME => check::<RigidBodyData>(value),
+        _ => Ok(()),
+    }
+}

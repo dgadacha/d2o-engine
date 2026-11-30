@@ -1,10 +1,10 @@
-//! Editor shell. M0: the spike scene plus one egui panel.
+//! Editor shell. For now: the project's main scene, a read-only scene tree
+//! and diagnostics. Editing arrives with the next M1 steps.
 
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPlugin, EguiPrimaryContextPass, egui};
-use engine_runtime::spike::{SpikePlugin, SpikeRequests, SpikeStatus};
-use engine_runtime::{LaunchOptions, ScriptingPlugin, SimulationPlugin, SimulationStats};
+use engine_runtime::{LaunchOptions, ObjectId, RuntimePlugin, SceneState, SimulationStats};
 
 fn main() -> AppExit {
     let options = LaunchOptions::from_env_or_exit();
@@ -13,80 +13,73 @@ fn main() -> AppExit {
         .add_plugins((
             FrameTimeDiagnosticsPlugin::default(),
             EguiPlugin::default(),
-            SimulationPlugin,
-            ScriptingPlugin::default(),
-            SpikePlugin { options },
+            RuntimePlugin { options },
         ))
-        .add_systems(EguiPrimaryContextPass, spike_panel)
+        .add_systems(EguiPrimaryContextPass, scene_panel)
         .run()
 }
 
-fn spike_panel(
+fn scene_panel(
     mut contexts: EguiContexts,
     diagnostics: Res<DiagnosticsStore>,
     stats: Res<SimulationStats>,
-    status: Res<SpikeStatus>,
-    mut requests: ResMut<SpikeRequests>,
+    state: Option<Res<SceneState>>,
+    roots: Query<Entity, (With<ObjectId>, Without<ChildOf>)>,
+    objects: Query<(&Name, &Visibility, Option<&Children>), With<ObjectId>>,
 ) -> Result {
     let fps = diagnostics
         .get(&FrameTimeDiagnosticsPlugin::FPS)
         .and_then(|fps| fps.smoothed());
 
-    egui::Window::new("M0 spike")
+    egui::Window::new("Scene")
         .default_pos([16.0, 16.0])
-        .resizable(false)
+        .default_width(240.0)
         .show(contexts.ctx_mut()?, |ui| {
-            egui::Grid::new("spike-status")
-                .num_columns(2)
-                .show(ui, |ui| {
-                    ui.label("FPS");
-                    ui.label(fps.map_or("…".to_owned(), |fps| format!("{fps:.0}")));
-                    ui.end_row();
-
-                    ui.label("Fixed ticks");
-                    ui.label(format!(
-                        "{} ({} overruns)",
-                        stats.fixed_ticks, stats.overruns
-                    ));
-                    ui.end_row();
-
-                    ui.label("Cube height");
-                    ui.label(format!("{:.2} m", status.body_height));
-                    ui.end_row();
-
-                    ui.label("GLB model");
-                    ui.label(if status.model_loaded {
-                        "loaded"
-                    } else {
-                        "loading…"
-                    });
-                    ui.end_row();
-
-                    ui.label("Script");
-                    match (&status.script_error, status.script_value) {
-                        (Some(error), _) => ui.colored_label(egui::Color32::LIGHT_RED, error),
-                        (None, Some(angle)) => ui.label(format!("spin() = {angle:.2} rad")),
-                        (None, None) => ui.label("not started"),
-                    };
-                    ui.end_row();
-
-                    ui.label("Runaway script");
-                    match &status.runaway {
-                        Some((outcome, ms)) => ui.label(format!("{outcome} ({ms:.1} ms)")),
-                        None => ui.label("not run"),
-                    };
-                    ui.end_row();
-                });
-
+            match state.as_deref() {
+                Some(SceneState::Loaded { name, objects }) => {
+                    ui.strong(format!("{name} ({objects} objects)"));
+                }
+                Some(SceneState::Failed(message)) => {
+                    ui.colored_label(egui::Color32::LIGHT_RED, "Scene failed to load");
+                    ui.label(message);
+                }
+                None => {
+                    ui.label("Loading…");
+                }
+            }
             ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button("Drop cube again").clicked() {
-                    requests.reset_body = true;
-                }
-                if ui.button("Run infinite-loop script").clicked() {
-                    requests.run_runaway_script = true;
-                }
-            });
+            for root in &roots {
+                tree_row(ui, root, 0, &objects);
+            }
+            ui.separator();
+            ui.small(format!(
+                "{} FPS · {} ticks · {} overruns",
+                fps.map_or("…".to_owned(), |fps| format!("{fps:.0}")),
+                stats.fixed_ticks,
+                stats.overruns
+            ));
         });
     Ok(())
+}
+
+fn tree_row(
+    ui: &mut egui::Ui,
+    entity: Entity,
+    depth: usize,
+    objects: &Query<(&Name, &Visibility, Option<&Children>), With<ObjectId>>,
+) {
+    let Ok((name, visibility, children)) = objects.get(entity) else {
+        return; // not a scene object, e.g. a node spawned from a model file
+    };
+    ui.horizontal(|ui| {
+        ui.add_space(depth as f32 * 14.0);
+        if *visibility == Visibility::Hidden {
+            ui.weak(format!("{name} (inactive)"));
+        } else {
+            ui.label(name.as_str());
+        }
+    });
+    for child in children.into_iter().flatten() {
+        tree_row(ui, *child, depth + 1, objects);
+    }
 }

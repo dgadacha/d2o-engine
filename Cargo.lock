@@ -2283,12 +2283,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "engine-editor"
 version = "0.1.0"
 dependencies = [
  "bevy",
  "bevy_egui",
+ "engine-core",
  "engine-runtime",
+]
+
+[[package]]
+name = "engine-editor-api"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "engine-runtime",
+ "raw-window-handle",
+]
+
+[[package]]
+name = "engine-ffi"
+version = "0.1.0"
+dependencies = [
+ "engine-editor-api",
 ]
 
 [[package]]
@@ -2297,6 +2323,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "bevy_rapier3d",
+ "engine-core",
  "engine-scripting",
 ]
 

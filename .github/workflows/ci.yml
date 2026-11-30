@@ -36,9 +36,18 @@ jobs:
       - name: Player has no editor dependency
         shell: bash
         run: |
-          if cargo tree -p player --locked --edges normal | grep -E '(bevy_egui|egui|engine-editor)'; then
+          if cargo tree -p player --locked --edges normal | grep -E '(egui|engine-editor|engine-ffi)'; then
             echo "player must not depend on the editor"; exit 1
           fi
+      - name: Engine library for Studio has no window system of its own
+        shell: bash
+        run: |
+          if cargo tree -p engine-ffi --locked --edges normal | grep -E '(winit|egui)'; then
+            echo "engine-ffi must not depend on winit or egui"; exit 1
+          fi
+      - name: Studio bridge tests
+        if: runner.os == 'macOS'
+        run: scripts/build-studio.sh test
       - name: Release build
         run: cargo build --release --locked -p engine-editor -p player
       - uses: actions/upload-artifact@v4

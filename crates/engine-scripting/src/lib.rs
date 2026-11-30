@@ -163,6 +163,9 @@ impl ScriptVm {
                         _ => ScriptError::Exception(message),
                     }
                 }
+                // When QuickJS cannot even allocate the error object it throws
+                // a bare `null`. Seen on the macOS CI runner.
+                CaughtError::Value(value) if value.is_null() => ScriptError::OutOfMemory,
                 CaughtError::Value(value) => ScriptError::Exception(format!("{value:?}")),
             })
         });
