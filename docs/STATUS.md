@@ -141,7 +141,7 @@ Essais de M1 sur la mémoire, écran intégré seul : ombres de l'éditeur à 10
 - **Déchirement de l'image** : la présentation sans synchronisation verticale n'est validée que par des chiffres.
 - **Aspect du viewport à côté des panneaux** : les images des fenêtres ne contiennent pas le rendu Metal ; il est vérifié à part.
 - **Play/Stop** : n'existe pas encore (M3).
-- **Windows** : aucune exécution locale ; seule la CI compile et teste le socle Rust.
+- **Windows** : aucune exécution locale. La CI y compile et y teste le code Rust, dans un job allégé et non bloquant depuis le 2026-11-30 (ADR 0003) : un échec Windows ne met plus `main` au rouge, il faut donc regarder ce job de temps en temps.
 - **CI de M2** : rien de M2 n'a encore tourné en CI, ni le correctif de l'échec de M1.
 - **Glisser-déposer** dans le navigateur (changer de parent) et depuis le Finder vers Assets : le code existe, seules les commandes qu'il déclenche sont testées.
 - **Renommage en ligne** dans le navigateur, sélecteur de couleur, popover Add Component, menus contextuels : écrits, jamais manipulés.

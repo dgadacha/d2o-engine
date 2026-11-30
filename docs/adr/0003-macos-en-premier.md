@@ -26,3 +26,8 @@ Cette décision remplace, pour ce dépôt, la règle de blocage des sections 18 
 ## Mise à jour du 2026-11-30
 
 `docs/STUDIO_MAC_FIRST_UI_UX.md` va plus loin : le MVP est l'éditeur et l'export macOS ARM64 seulement. Windows devient une cible future du runtime, puis de l'éditeur. La CI Windows reste en place tant qu'elle ne coûte rien.
+
+## Mise à jour du 2026-11-30 — CI Windows allégée et non bloquante
+
+Décision de l'utilisateur. Le job Windows ne fait plus que compiler le code Rust et lancer ses tests (`cargo test --workspace --locked`) : plus de format, de clippy, de build release ni d'artefact, qui restent sur macOS. Il est marqué `continue-on-error` : un échec Windows s'affiche sur le job mais ne met plus `main` au rouge. Son seul rôle est d'éviter que le runtime cesse de compiler sous Windows sans qu'on le voie. Un échec y reste à lire et à corriger, sans urgence.
+
