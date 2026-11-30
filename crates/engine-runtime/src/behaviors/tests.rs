@@ -549,3 +549,165 @@ fn walking_never_loses_a_step() {
         }
     }
 }
+
+fn zone(n: u128, name: &str, position: [f32; 3], size: [f32; 3], component: &str) -> String {
+    object(
+        n,
+        name,
+        position,
+        &format!(
+            r#","Collider":{{"shape":{{"box":{{"size":[{},{},{}]}}}}}},{component}"#,
+            size[0], size[1], size[2]
+        ),
+    )
+}
+
+fn count<M: Message>(app: &mut App) -> usize {
+    app.world_mut()
+        .resource_mut::<Messages<M>>()
+        .drain()
+        .count()
+}
+
+#[test]
+fn a_kill_zone_sends_the_character_back_to_where_it_started() {
+    // A zone across the way, 4 m ahead. Its collider is not marked as a
+    // sensor in the scene: the zone makes it one.
+    let pit = zone(
+        11,
+        "Pit",
+        [0.0, 1.0, -4.0],
+        [20.0, 2.0, 1.0],
+        r#""KillZone":{}"#,
+    );
+    let mut app = world(60.0, DEFAULTS, &[pit]);
+    key(&mut app, KeyCode::KeyW, true);
+    let mut respawns = 0;
+    let mut farthest = 0.0_f32;
+    for _ in 0..180 {
+        app.update();
+        farthest = farthest.min(position(&mut app).z);
+        respawns += count::<Respawned>(&mut app);
+    }
+    assert!(
+        respawns >= 2,
+        "walking into it again and again: {respawns} respawns in 3 s"
+    );
+    assert!(
+        farthest > -4.0,
+        "never got through the zone, farthest z = {farthest}"
+    );
+    assert!(position(&mut app).z > -3.6);
+
+    // Put back standing still, even with the key held: the speed starts from zero.
+    let mut app = world(
+        60.0,
+        DEFAULTS,
+        &[zone(
+            11,
+            "Pit",
+            [0.0, 1.0, -4.0],
+            [20.0, 2.0, 1.0],
+            r#""KillZone":{}"#,
+        )],
+    );
+    key(&mut app, KeyCode::KeyW, true);
+    loop {
+        app.update();
+        if count::<Respawned>(&mut app) > 0 {
+            break;
+        }
+    }
+    let place = position(&mut app);
+    assert!(
+        place.distance(Vec3::new(0.0, 0.95, 0.0)) < 0.05,
+        "respawned at {place}"
+    );
+}
+
+#[test]
+fn a_checkpoint_becomes_the_respawn_point() {
+    let flag = zone(
+        11,
+        "Flag",
+        [0.0, 0.95, -3.0],
+        [4.0, 2.0, 1.0],
+        r#""Checkpoint":{}"#,
+    );
+    let pit = zone(
+        12,
+        "Pit",
+        [0.0, 1.0, -8.0],
+        [20.0, 2.0, 1.0],
+        r#""KillZone":{}"#,
+    );
+    let mut app = world(60.0, DEFAULTS, &[flag, pit]);
+    key(&mut app, KeyCode::KeyW, true);
+    let mut reached = 0;
+    loop {
+        app.update();
+        reached += count::<ReachedCheckpoint>(&mut app);
+        if count::<Respawned>(&mut app) > 0 {
+            break;
+        }
+    }
+    assert_eq!(
+        reached, 1,
+        "the checkpoint is taken once, and is crossed, not bumped into"
+    );
+    let place = position(&mut app);
+    assert!(
+        place.distance(Vec3::new(0.0, 0.95, -3.0)) < 0.05,
+        "respawned at {place}, not at the start"
+    );
+}
+
+#[test]
+fn a_kill_zone_in_kill_mode_takes_the_health_instead() {
+    let pit = zone(
+        11,
+        "Lava",
+        [0.0, 1.0, -4.0],
+        [20.0, 2.0, 1.0],
+        r#""KillZone":{"mode":"kill"}"#,
+    );
+    let mut objects = vec![pit];
+    // A second character, without health, to show the fallback.
+    objects.push(object(
+        13,
+        "Bystander",
+        [8.0, 0.95, -3.4],
+        r#","Collider":{"shape":{"capsule":{"radius":0.35,"height":1.8}}},"CharacterMotor":{}"#,
+    ));
+    let mut app = world(60.0, r#"{},"Health":{"max":80,"initial":80}"#, &objects);
+    key(&mut app, KeyCode::KeyW, true);
+    let mut deaths = 0;
+    for _ in 0..120 {
+        app.update();
+        deaths += count::<Died>(&mut app);
+    }
+    assert_eq!(deaths, 1, "it dies once, even though it stays in the zone");
+    let health = app.world().get::<Health>(player(&app)).unwrap();
+    assert!(health.is_dead() && health.current() == 0.0);
+    assert!(
+        position(&mut app).z < -3.0,
+        "it is not sent back: it died there"
+    );
+}
+
+#[test]
+fn zones_do_nothing_when_switched_off() {
+    let pit = zone(
+        11,
+        "Pit",
+        [0.0, 1.0, -4.0],
+        [20.0, 2.0, 1.0],
+        r#""KillZone":{"enabled":false}"#,
+    );
+    let mut app = world(60.0, DEFAULTS, &[pit]);
+    key(&mut app, KeyCode::KeyW, true);
+    run(&mut app, 1.5, 60.0);
+    assert_eq!(count::<Respawned>(&mut app), 0);
+    // Switched off, it is a plain solid box again: the character is stopped by it.
+    assert!(position(&mut app).z > -3.3, "z = {}", position(&mut app).z);
+}

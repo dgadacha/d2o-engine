@@ -412,6 +412,40 @@ impl ComponentData for FirstPersonCameraData {
     }
 }
 
+/// What a Kill Zone does to a character that enters it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum KillZoneMode {
+    /// Puts the character back at its last checkpoint.
+    #[default]
+    Respawn,
+    /// Takes all the health of the character; what happens next is up to
+    /// what listens to its death.
+    Kill,
+}
+
+/// A volume that characters must not stay in: a pit, the void under a
+/// level. Its collider becomes a trigger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KillZoneData {
+    pub mode: KillZoneMode,
+}
+
+impl ComponentData for KillZoneData {
+    const NAME: &'static str = "KillZone";
+}
+
+/// A place a character comes back to. Entering its volume makes it the
+/// character's respawn point. Its collider becomes a trigger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CheckpointData {}
+
+impl ComponentData for CheckpointData {
+    const NAME: &'static str = "Checkpoint";
+}
+
 /// Validates the JSON of a built-in component. Unknown names are accepted:
 /// they belong to a newer engine or to a plugin and must be preserved.
 pub fn validate_component(name: &str, value: &serde_json::Value) -> Result<(), String> {
@@ -430,6 +464,8 @@ pub fn validate_component(name: &str, value: &serde_json::Value) -> Result<(), S
         CharacterMotorData::NAME => check::<CharacterMotorData>(value),
         PlayerInputData::NAME => check::<PlayerInputData>(value),
         FirstPersonCameraData::NAME => check::<FirstPersonCameraData>(value),
+        KillZoneData::NAME => check::<KillZoneData>(value),
+        CheckpointData::NAME => check::<CheckpointData>(value),
         TransformData::NAME => check::<TransformData>(value),
         MeshRendererData::NAME => check::<MeshRendererData>(value),
         CameraData::NAME => check::<CameraData>(value),

@@ -69,6 +69,14 @@ def ramp(template, name, start, end, width, color, z):
     return box(template, name, center, [round(length, 4), 0.2, width], color, rotation=about_z(math.degrees(angle)))
 
 
+def kill_zone(template):
+    """A wide slab far under the level: whoever falls comes back."""
+    return obj(
+        template, "Kill Zone", [0, -12, 0],
+        {"Collider": {"shape": {"box": {"size": [200, 4, 200]}}}, "KillZone": {"mode": "respawn"}},
+    )
+
+
 def write(template, objects):
     scene = {"schemaVersion": 1, "id": "scene-main", "name": "Main", "objects": objects}
     folder = ROOT / template / "project"
@@ -97,6 +105,7 @@ def first_person():
         box(t, "Low Wall", [-5, 0.3, 1.5], [4, 0.6, 0.5], ACCENT),
         box(t, "Crate", [-3, 0.5, -7], [1, 1, 1], ACCENT),
         box(t, "Crate Tall", [4, 1, -8], [1.5, 2, 1.5], ACCENT),
+        kill_zone(t),
         obj(
             t, "Player", [0, 0.95, 10.5],
             {

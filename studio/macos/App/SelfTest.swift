@@ -1373,6 +1373,13 @@ final class SelfTest {
             abs(start.y - 0.92) < 0.05 && model.live.values[player.id]?["CharacterMotor"]?.value(at: ["grounded"])?.bool == true,
             String(format: "y %.3f", start.y))
 
+        // The game releases every key when its window loses the keyboard:
+        // these checks need Studio in front.
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(view)
+        _ = await waitUntil(2) { NSApp.isActive && window.isKeyWindow }
+
         // W: forward, toward the doorway (-Z), at the walking speed of the template.
         gameKey(13, down: true, in: window)
         await settle(1.0)
@@ -1380,7 +1387,7 @@ final class SelfTest {
         let walked = place()
         check(
             "W walks forward at 4 m/s", abs(walking - 4) < 0.2 && walked.z < start.z - 2.5 && abs(walked.x - start.x) < 0.1,
-            String(format: "%.2f m/s, z %.2f -> %.2f", walking, start.z, walked.z))
+            String(format: "%.2f m/s, z %.2f -> %.2f; ", walking, start.z, walked.z) + windowState(window))
 
         // Shift arrives as a modifier change, not as a key.
         modifierKey(56, flags: .shift, in: window)

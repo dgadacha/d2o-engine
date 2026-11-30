@@ -9,14 +9,17 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 use engine_core::components::{
-    BodyKind, CameraData, CharacterMotorData, ColliderData, ColliderShape, DirectionalLightData,
-    FirstPersonCameraData, HealthData, MeshRendererData, MeshSource, PlayerInputData,
-    PrimitiveShape, RigidBodyData, TransformData,
+    BodyKind, CameraData, CharacterMotorData, CheckpointData, ColliderData, ColliderShape,
+    DirectionalLightData, FirstPersonCameraData, HealthData, KillZoneData, MeshRendererData,
+    MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData, TransformData,
 };
 use engine_core::scene::describe;
 
 use crate::behaviors::motor::controller_bundle;
-use crate::behaviors::{CharacterMotor, FirstPersonCamera, Health, PlayerInput};
+use crate::behaviors::world::trigger_bundle;
+use crate::behaviors::{
+    CharacterMotor, Checkpoint, FirstPersonCamera, Health, KillZone, PlayerInput, RespawnPoint,
+};
 use engine_core::{ProjectFile, SceneFile, Uuid, io};
 
 /// Stable id of a scene object, the same as in the scene file.
@@ -242,12 +245,33 @@ pub fn spawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
         let motor = object.enabled_component::<CharacterMotorData>();
         if let Some(motor) = &motor {
             let mut entity = world.entity_mut(entity);
-            entity.insert((CharacterMotor::new(motor), controller_bundle(motor)));
+            let start = to_transform(&transform_of(object));
+            entity.insert((
+                CharacterMotor::new(motor),
+                controller_bundle(motor),
+                // Until a checkpoint is reached, it comes back where the scene puts it.
+                RespawnPoint {
+                    position: start.translation,
+                    rotation: start.rotation,
+                },
+            ));
             if object.enabled_component::<PlayerInputData>().is_some() {
                 entity.insert(PlayerInput);
             }
             if !active {
                 entity.insert(RigidBodyDisabled);
+            }
+        }
+        // Zones and checkpoints are triggers, whatever their collider says.
+        if object.has::<ColliderData>() {
+            if let Some(zone) = object.enabled_component::<KillZoneData>() {
+                world
+                    .entity_mut(entity)
+                    .insert((KillZone::new(&zone), trigger_bundle()));
+            } else if object.enabled_component::<CheckpointData>().is_some() {
+                world
+                    .entity_mut(entity)
+                    .insert((Checkpoint, trigger_bundle()));
             }
         }
         if let Some(view) = object.enabled_component::<FirstPersonCameraData>() {
@@ -316,6 +340,10 @@ pub fn to_transform(data: &TransformData) -> Transform {
         rotation: Quat::from_array(data.rotation).normalize(),
         scale: Vec3::from_array(data.scale),
     }
+}
+
+fn transform_of(object: &engine_core::SceneObject) -> TransformData {
+    object.component::<TransformData>().unwrap_or_default()
 }
 
 /// Half the height of a collider shape along Y.

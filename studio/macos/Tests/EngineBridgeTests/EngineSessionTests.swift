@@ -134,7 +134,7 @@ final class EngineSessionTests: XCTestCase {
             names,
             [
                 "Transform", "MeshRenderer", "Camera", "DirectionalLight", "Collider", "RigidBody", "Health",
-                "CharacterMotor", "PlayerInput", "FirstPersonCamera",
+                "CharacterMotor", "PlayerInput", "FirstPersonCamera", "KillZone", "Checkpoint",
             ])
     }
 

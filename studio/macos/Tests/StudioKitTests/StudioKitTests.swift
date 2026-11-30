@@ -819,3 +819,61 @@ final class GameExporterTests: XCTestCase {
         XCTAssertEqual(GameExporter.slug("日本"), "game")
     }
 }
+
+final class TemplateChooserTests: XCTestCase {
+    private func template(_ id: String, available: Bool) -> ProjectTemplate {
+        ProjectTemplate(
+            manifest: TemplateManifest(
+                schemaVersion: 1, id: id, name: id, description: "", category: "", version: "1.0.0",
+                availability: available ? .available : .comingSoon, order: 0, symbol: "cube", preview: nil,
+                requires: nil, startScene: nil, licenses: nil),
+            directory: URL(fileURLWithPath: "/tmp/\(id)"))
+    }
+
+    /// Row 1: empty, fp, tp(soon). Row 2: td(soon), plat(soon), iso.
+    private var chooser: TemplateChooser {
+        TemplateChooser(templates: [
+            template("empty", available: true), template("fp", available: true), template("tp", available: false),
+            template("td", available: false), template("plat", available: false), template("iso", available: true),
+        ])
+    }
+
+    func testStartsOnTheFirstAvailableTemplate() {
+        XCTAssertEqual(chooser.selectedID, "empty")
+        XCTAssertTrue(chooser.canContinue)
+        let none = TemplateChooser(templates: [template("soon", available: false)])
+        XCTAssertNil(none.selectedID)
+        XCTAssertFalse(none.canContinue)
+        XCTAssertEqual(TemplateChooser(templates: chooser.templates, selectedID: "fp").selectedID, "fp")
+        XCTAssertEqual(TemplateChooser(templates: chooser.templates, selectedID: "tp").selectedID, "empty")
+    }
+
+    func testAComingSoonTemplateCannotBeSelected() {
+        var c = chooser
+        XCTAssertFalse(c.select("tp"))
+        XCTAssertFalse(c.select("unknown"))
+        XCTAssertEqual(c.selectedID, "empty")
+        XCTAssertTrue(c.select("iso"))
+        XCTAssertEqual(c.selected?.id, "iso")
+    }
+
+    func testArrowsSkipComingSoonCardsAndStopAtTheEdges() {
+        var c = chooser
+        c.move(.right, columns: 3)
+        XCTAssertEqual(c.selectedID, "fp")
+        c.move(.right, columns: 3)
+        XCTAssertEqual(c.selectedID, "fp", "the next card is coming soon and the row ends")
+        c.move(.down, columns: 3)
+        XCTAssertEqual(c.selectedID, "fp", "the card below is coming soon and nothing follows in the column")
+        c.move(.left, columns: 3)
+        c.move(.left, columns: 3)
+        XCTAssertEqual(c.selectedID, "empty")
+        c.move(.up, columns: 3)
+        XCTAssertEqual(c.selectedID, "empty")
+        XCTAssertTrue(c.select("iso"))
+        c.move(.up, columns: 3)
+        XCTAssertEqual(c.selectedID, "iso", "the card above is coming soon")
+        c.move(.left, columns: 3)
+        XCTAssertEqual(c.selectedID, "iso", "nothing available to the left on this row")
+    }
+}

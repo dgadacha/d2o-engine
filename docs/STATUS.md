@@ -27,8 +27,8 @@ Depuis la racine du dépôt :
 | --- | --- |
 | `cargo fmt --all --check` | OK |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | OK, aucun avertissement |
-| `cargo test --workspace --locked` | 112 tests, 112 réussis |
-| Tests Swift (`EngineBridgeTests` 19, `StudioKitTests` 55) | 74 tests, 74 réussis |
+| `cargo test --workspace --locked` | 116 tests, 116 réussis |
+| Tests Swift (`EngineBridgeTests` 19, `StudioKitTests` 58) | 77 tests, 77 réussis |
 | CI du commit `68cb162` (M2, T1, B1) | macOS ARM64 et Windows x64 : succès. `main` est repassée au vert. |
 | Auto-test de Studio, release, `examples/basic-scene` | 119 contrôles sur 119 à la dernière passe. Les passes faites pendant que le Mac était utilisé échouent sur les captures de l'éditeur, fenêtre masquée, ce que le test relève lui-même. |
 | Auto-test de Studio, release, `benchmarks/cubes-1000` | 60 sur 61 : la palette ne s'est pas ouverte, Studio n'étant plus l'application active (voir les limites). Les contrôles d'édition propres à l'exemple y sont sautés. |
@@ -36,7 +36,7 @@ Depuis la racine du dépôt :
 | Scènes livrées dans la forme exacte de Save (test `shipped_scenes_are_stored_as_save_writes_them`) | OK après réécriture : ouvrir puis sauver ne réordonne plus rien |
 | Test de fumée du player sur `examples/basic-scene` et sur `templates/empty-3d/project` | 4 contrôles sur 4 chacun |
 
-Tests Rust par crate : `engine-core` 48 (format de scène, commandes, historique, catalogue, écriture atomique, activation des comportements), `engine-runtime` 39 (Health ; le personnage dans un vrai monde physique : marche, sprint, diagonale, saut, marches, pentes, murs, capteurs, cadence d'affichage de 20 à 240 Hz ; caméra à la première personne), `engine-scripting` 7, `engine-editor-api` 12 (caméra, géométrie du picking et des gizmos), `engine-ffi` 6.
+Tests Rust par crate : `engine-core` 48 (format de scène, commandes, historique, catalogue, écriture atomique, activation des comportements), `engine-runtime` 43 (Health ; le personnage dans un vrai monde physique : marche, sprint, diagonale, saut, marches, pentes, murs, capteurs, cadence d'affichage de 20 à 240 Hz ; caméra à la première personne), `engine-scripting` 7, `engine-editor-api` 12 (caméra, géométrie du picking et des gizmos), `engine-ffi` 6.
 
 Tests Swift du pont, contre la vraie bibliothèque Rust : catalogue, édition puis annulation et rétablissement, transaction refusée sans effet, sauvegarde puis réouverture identique, nombres écrits sans bruit (`0.1` reste `0.1`), sélection et outils, 50 éditions puis 50 annulations sans objet en trop.
 
@@ -190,16 +190,17 @@ Essais de M1 sur la mémoire, écran intégré seul : ombres de l'éditeur à 10
 - **Play sur une grande scène** : non mesuré. Les contrôles de Play ne tournent que sur l'exemple.
 - **Health** : la documentation du comportement est dans `docs/behaviors/health.md`. Les versions de composants sont déclarées, aucun code de migration n'existe encore.
 - **Entrées** : clavier et souris seulement. La table des touches n'est pas modifiable dans Studio. Pas de manette. Le chemin des entrées par l'ABI n'est couvert que par l'auto-test local, pas par la CI.
-- **Personnage** : pas d'accroupissement, pas de plateformes mobiles, pas de réapparition après une chute (Kill Zone et Checkpoint arrivent avec le template Third Person).
+- **Personnage** : pas d'accroupissement, pas de plateformes mobiles.
 - **Saccade du personnage, corrigée.** Deux passes d'auto-test avaient lu des vitesses anormales (3,10 m/s en sprint, 0,81 m/s en marche). Cause trouvée : au sol, le moteur poussait légèrement vers le bas à chaque pas, et le contrôleur physique perdait alors un pas entier de déplacement, deux à quatre fois en cinq secondes. La poussée est supprimée ; un test vérifie cinq secondes de marche sans aucun pas perdu, à quatre cadences d'affichage. Le saut lu à 0,76 m dans une passe debug n'est pas expliqué par ce défaut et n'a pas été reproduit.
-- **Comportements** : Health, Character Motor, Player Input, First Person Camera. Fiches dans `docs/behaviors/`.
+- **Comportements** : Health, Character Motor, Player Input, First Person Camera, Kill Zone, Checkpoint. Fiches dans `docs/behaviors/`.
+- **Kill Zone et Checkpoint** sont testés dans le moteur (réapparition au départ, au checkpoint, mode Kill avec Health, zone désactivée). Ils ne sont pas joués dans Studio par l'auto-test : l'arène de First Person est fermée, on n'y tombe pas.
 - **Health** est isolé. Ses événements et actions sont déclarés dans le registre mais ne se relient pas encore dans Studio (B3) : rien dans un jeu ne peut encore lui infliger de dégâts. Le système de dégâts est testé au niveau du moteur.
 - **Un seul exemplaire d'un comportement par objet.**
 - **Export** : signature ad hoc, valable sur ce Mac seulement. Pas de Developer ID, pas de notarisation, pas d'icône ni de réglages de fenêtre pour le jeu.
 - **Taille** : Studio pèse 134 Mio et un jeu exporté 53 Mio, au-dessus des cibles.
 - **Capture noire quand la fenêtre est masquée.** Si Studio passe en arrière-plan pendant l'auto-test, macOS ne présente plus d'image et les captures du viewport sont noires. Vérifié sur sept captures : toutes les noires ont été prises fenêtre masquée et Studio inactif, toutes les bonnes fenêtre visible. Ce n'est pas une régression du rendu, mais l'auto-test ne se valide que sur un Mac laissé au repos.
 - **Textes non localisables** : chaînes en dur, en anglais.
-- **Templates** : Empty 3D et First Person sont disponibles. Third Person et Top Down sont déclarés « Coming Soon » tant qu'ils n'existent pas, comme Platformer et Isometric. First Person a son aperçu, rendu depuis sa scène ; la fenêtre en grille qui l'affichera reste à faire, la feuille actuelle liste les templates disponibles.
+- **Templates** : Empty 3D et First Person sont disponibles. Third Person et Top Down sont déclarés « Coming Soon » tant qu'ils n'existent pas, comme Platformer et Isometric. First Person a son aperçu, rendu depuis sa scène ; Empty 3D n'en a pas et montre une icône. La fenêtre New Project présente les six cartes en grille, puis demande le nom et l'emplacement ; les flèches et le double-clic y sont écrits mais jamais manipulés à la main.
 - **Pas de fichier LICENSE à la racine du dépôt**, alors que `Cargo.toml` déclare MIT. Chaque template embarque sa licence.
 - **Une fenêtre entièrement masquée n'est pas dessinée**, et une capture demandée à ce moment-là est noire.
 - La VM de scripts n'est reliée à aucun objet. Elle n'est pas un bac à sable de sécurité.

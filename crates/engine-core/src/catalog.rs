@@ -8,13 +8,14 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::components::{
-    BodyKind, CameraData, CharacterMotorData, ColliderData, ColliderShape, ComponentData,
-    DirectionalLightData, ENABLED_KEY, FirstPersonCameraData, HealthData, MeshRendererData,
-    MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData, TransformData, to_value,
+    BodyKind, CameraData, CharacterMotorData, CheckpointData, ColliderData, ColliderShape,
+    ComponentData, DirectionalLightData, ENABLED_KEY, FirstPersonCameraData, HealthData,
+    KillZoneData, MeshRendererData, MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData,
+    TransformData, to_value,
 };
 
 /// Bumped when the shape of the catalog changes.
-pub const CATALOG_VERSION: u32 = 3;
+pub const CATALOG_VERSION: u32 = 4;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -551,6 +552,58 @@ fn build() -> Vec<ComponentInfo> {
                 field(&["pitchLimit"], "Pitch Limit", FieldKind::Angle),
             ],
         },
+        ComponentInfo {
+            id: "d2o.kill_zone",
+            version: 1,
+            name: KillZoneData::NAME,
+            title: "Kill Zone",
+            category: "World",
+            description: "A volume characters must not stay in. Entering it sends them back to their last checkpoint, or takes all their health. Its collider becomes a trigger.",
+            default: to_value(&KillZoneData::default()),
+            requires: vec![ColliderData::NAME],
+            conflicts: vec![CharacterMotorData::NAME, CheckpointData::NAME],
+            removable: true,
+            behavior: true,
+            synonyms: vec!["death", "pit", "void", "respawn", "fall", "out of bounds"],
+            live: vec![],
+            events: vec![SignalInfo {
+                id: "entered",
+                label: "On Entered",
+                description: "A character entered the zone.",
+                parameters: vec![],
+            }],
+            actions: vec![],
+            fields: vec![field(
+                &["mode"],
+                "Mode",
+                FieldKind::Choice {
+                    options: vec![choice("respawn", "Respawn"), choice("kill", "Kill")],
+                },
+            )],
+        },
+        ComponentInfo {
+            id: "d2o.checkpoint",
+            version: 1,
+            name: CheckpointData::NAME,
+            title: "Checkpoint",
+            category: "World",
+            description: "A place a character comes back to. Entering its volume makes it the respawn point. Its collider becomes a trigger.",
+            default: to_value(&CheckpointData::default()),
+            requires: vec![ColliderData::NAME],
+            conflicts: vec![CharacterMotorData::NAME, KillZoneData::NAME],
+            removable: true,
+            behavior: true,
+            synonyms: vec!["spawn", "respawn", "save point", "start"],
+            live: vec![],
+            events: vec![SignalInfo {
+                id: "reached",
+                label: "On Reached",
+                description: "A character made this its respawn point.",
+                parameters: vec![],
+            }],
+            actions: vec![],
+            fields: vec![],
+        },
     ]
 }
 
@@ -645,6 +698,8 @@ pub fn normalized(name: &str, value: &Value) -> Value {
         CharacterMotorData::NAME => through::<CharacterMotorData>(value),
         PlayerInputData::NAME => through::<PlayerInputData>(value),
         FirstPersonCameraData::NAME => through::<FirstPersonCameraData>(value),
+        KillZoneData::NAME => through::<KillZoneData>(value),
+        CheckpointData::NAME => through::<CheckpointData>(value),
         TransformData::NAME => through::<TransformData>(value),
         MeshRendererData::NAME => through::<MeshRendererData>(value),
         CameraData::NAME => through::<CameraData>(value),

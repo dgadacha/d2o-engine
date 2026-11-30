@@ -34,6 +34,8 @@ public enum ComponentPresentation {
         case "CharacterMotor": "figure.walk"
         case "PlayerInput": "keyboard"
         case "FirstPersonCamera": "eye"
+        case "KillZone": "xmark.octagon"
+        case "Checkpoint": "flag"
         default: "puzzlepiece.extension"
         }
     }

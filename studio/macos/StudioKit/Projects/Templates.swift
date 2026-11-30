@@ -180,3 +180,63 @@ public struct TemplateLibrary: Sendable {
             && !path.split(separator: "/", omittingEmptySubsequences: false).contains { $0 == ".." || $0.isEmpty }
     }
 }
+
+/// Selection in the grid of the New Project window. Only an available
+/// template can be selected: the arrows skip the coming-soon cards.
+public struct TemplateChooser: Equatable, Sendable {
+    public enum Direction: Sendable {
+        case left, right, up, down
+    }
+
+    public let templates: [ProjectTemplate]
+    public private(set) var selectedID: String?
+
+    /// Starts on the first available template.
+    public init(templates: [ProjectTemplate], selectedID: String? = nil) {
+        self.templates = templates
+        let wanted = templates.first { $0.id == selectedID && $0.isAvailable }
+        self.selectedID = (wanted ?? templates.first(where: \.isAvailable))?.id
+    }
+
+    public var selected: ProjectTemplate? {
+        templates.first { $0.id == selectedID }
+    }
+
+    /// Continue is possible only with an available template selected.
+    public var canContinue: Bool { selected?.isAvailable == true }
+
+    /// Selects a template if it can be chosen. Returns whether it was.
+    @discardableResult
+    public mutating func select(_ id: String) -> Bool {
+        guard templates.contains(where: { $0.id == id && $0.isAvailable }) else { return false }
+        selectedID = id
+        return true
+    }
+
+    /// Moves the selection in a grid of `columns` columns to the next
+    /// available template in that direction. Stays put at the edge.
+    public mutating func move(_ direction: Direction, columns: Int) {
+        guard let current = templates.firstIndex(where: { $0.id == selectedID }) else {
+            selectedID = templates.first(where: \.isAvailable)?.id
+            return
+        }
+        let columns = max(columns, 1)
+        let step: Int
+        switch direction {
+        case .left: step = -1
+        case .right: step = 1
+        case .up: step = -columns
+        case .down: step = columns
+        }
+        var index = current + step
+        while templates.indices.contains(index) {
+            // Left and right stay on their row.
+            if abs(step) == 1, index / columns != current / columns { break }
+            if templates[index].isAvailable {
+                selectedID = templates[index].id
+                return
+            }
+            index += step
+        }
+    }
+}

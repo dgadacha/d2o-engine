@@ -628,6 +628,35 @@
       }
     },
     {
+      "id": "5f2805d9-0e60-50b6-af58-38c63d379e74",
+      "name": "Kill Zone",
+      "parent": null,
+      "active": true,
+      "components": {
+        "Collider": {
+          "shape": {
+            "box": {
+              "size": [
+                200,
+                4,
+                200
+              ]
+            }
+          }
+        },
+        "KillZone": {
+          "mode": "respawn"
+        },
+        "Transform": {
+          "position": [
+            0,
+            -12,
+            0
+          ]
+        }
+      }
+    },
+    {
       "id": "70e64f71-2c48-5555-b542-8bb12a7db64b",
       "name": "Player",
       "parent": null,

@@ -8,6 +8,7 @@ pub mod first_person;
 pub mod health;
 pub mod input;
 pub mod motor;
+pub mod world;
 
 #[cfg(test)]
 mod tests;
@@ -20,6 +21,9 @@ pub use first_person::FirstPersonCamera;
 pub use health::{DamageApplied, DamageRequest, Died, HealRequest, Healed, Health, ReviveRequest};
 pub use input::{ActionMap, LookInput, MoveIntent, PlayerInput, PointerCapture};
 pub use motor::{CharacterMotor, PhysicsPose};
+pub use world::{
+    Checkpoint, EnteredKillZone, KillZone, ReachedCheckpoint, RespawnPoint, Respawned,
+};
 
 /// Adds the systems of every native behavior. The editing world does not
 /// have it: behaviors only run while the game runs.
@@ -32,6 +36,7 @@ impl Plugin for BehaviorsPlugin {
             input::InputPlugin,
             motor::MotorPlugin,
             first_person::FirstPersonPlugin,
+            world::WorldPlugin,
         ));
     }
 }

@@ -178,26 +178,102 @@ struct BrandMark: View {
     }
 }
 
-/// Name, location and template of a new project. Create stays disabled
-/// until the project can really be created.
+/// New Project, in two steps like the template chooser of Xcode: choose a
+/// template in a grid, then name the project and say where it goes. Going
+/// back keeps the choice.
 struct NewProjectSheet: View {
     let controller: StudioController
     @Binding var isPresented: Bool
+    @State private var chooser: TemplateChooser
+    @State private var step = Step.template
     @State private var name = "My Game"
     @State private var location: URL
-    @State private var templateID: String
     @State private var failure: String?
+    @FocusState private var gridFocused: Bool
+
+    private enum Step {
+        case template, details
+    }
+
+    private static let columns = 3
 
     init(controller: StudioController, isPresented: Binding<Bool>) {
         self.controller = controller
         self._isPresented = isPresented
         _location = State(initialValue: controller.defaultProjectLocation)
-        _templateID = State(initialValue: controller.templates.available.first?.id ?? "")
+        _chooser = State(initialValue: TemplateChooser(templates: controller.templates.templates))
     }
 
-    private var template: ProjectTemplate? {
-        controller.templates.available.first { $0.id == templateID }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(step == .template ? "Choose a Template" : "New \(chooser.selected?.title ?? "") Project")
+                .font(.title3.weight(.semibold))
+                .padding(DS.Space.xl)
+            Divider()
+            Group {
+                switch step {
+                case .template: templateGrid
+                case .details: details
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            Divider()
+            HStack {
+                Button("Cancel") { isPresented = false }.keyboardShortcut(.cancelAction)
+                Spacer()
+                if step == .details {
+                    Button("Previous") { step = .template }
+                    Button("Create") { create() }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(problem != nil)
+                } else {
+                    Button("Next") { step = .details }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(!chooser.canContinue)
+                }
+            }
+            .padding(DS.Space.l)
+        }
+        // Tall enough for two full rows of cards.
+        .frame(width: 720, height: 640)
+        .background(DS.Color.window.color)
     }
+
+    // MARK: Step 1
+
+    private var templateGrid: some View {
+        ScrollView {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: DS.Space.l), count: Self.columns),
+                spacing: DS.Space.l
+            ) {
+                ForEach(chooser.templates) { template in
+                    TemplateCard(template: template, isSelected: chooser.selectedID == template.id)
+                        .onTapGesture(count: 2) {
+                            if chooser.select(template.id) { step = .details }
+                        }
+                        .onTapGesture { chooser.select(template.id) }
+                }
+            }
+            .padding(DS.Space.xl)
+        }
+        .focusable()
+        .focused($gridFocused)
+        .focusEffectDisabled()
+        .onMoveCommand { direction in
+            switch direction {
+            case .left: chooser.move(.left, columns: Self.columns)
+            case .right: chooser.move(.right, columns: Self.columns)
+            case .up: chooser.move(.up, columns: Self.columns)
+            case .down: chooser.move(.down, columns: Self.columns)
+            default: break
+            }
+        }
+        .onAppear { gridFocused = true }
+        .accessibilityLabel("Templates")
+    }
+
+    // MARK: Step 2
 
     /// Why the project cannot be created, or nil when it can.
     private var problem: String? {
@@ -206,17 +282,32 @@ struct NewProjectSheet: View {
             if FileManager.default.fileExists(atPath: location.appendingPathComponent(valid).path) {
                 return ProjectError.alreadyExists(location.appendingPathComponent(valid)).errorDescription
             }
-            return template == nil ? "Choose a template." : nil
+            return chooser.canContinue ? nil : "Choose a template."
         } catch {
             return (error as? LocalizedError)?.errorDescription
         }
     }
 
-    var body: some View {
+    private var details: some View {
         VStack(alignment: .leading, spacing: DS.Space.l) {
-            Text("New Project").font(.title3.weight(.semibold))
+            if let template = chooser.selected {
+                HStack(alignment: .top, spacing: DS.Space.l) {
+                    TemplateArtwork(template: template)
+                        .frame(width: 200, height: 112)
+                        .clipShape(RoundedRectangle(cornerRadius: DS.Radius.control))
+                    VStack(alignment: .leading, spacing: DS.Space.xs) {
+                        Text(template.title).font(DS.Font.sectionTitle)
+                        Text(template.manifest.category.uppercased())
+                            .font(DS.Font.secondary)
+                            .foregroundStyle(DS.Color.textSecondary.color)
+                        Text(template.summary)
+                            .font(DS.Font.body)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
             Form {
-                TextField("Name:", text: $name)
+                TextField("Project Name:", text: $name)
                 LabeledContent("Location:") {
                     HStack {
                         Text((location.path as NSString).abbreviatingWithTildeInPath)
@@ -226,30 +317,12 @@ struct NewProjectSheet: View {
                         Button("Choose…") { chooseLocation() }
                     }
                 }
-                Picker("Template:", selection: $templateID) {
-                    ForEach(controller.templates.available) { template in
-                        Text(template.title).tag(template.id)
-                    }
-                }
-                if let summary = template?.summary, !summary.isEmpty {
-                    LabeledContent("") {
-                        Text(summary).font(DS.Font.secondary).foregroundStyle(DS.Color.textSecondary.color)
-                    }
-                }
             }
             if let message = failure ?? problem {
                 StatusIndicator(.warning, message).fixedSize(horizontal: false, vertical: true)
             }
-            HStack {
-                Spacer()
-                Button("Cancel") { isPresented = false }.keyboardShortcut(.cancelAction)
-                Button("Create") { create() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(problem != nil)
-            }
         }
         .padding(DS.Space.xl)
-        .frame(width: 480)
         .onChange(of: name) { failure = nil }
     }
 
@@ -268,12 +341,77 @@ struct NewProjectSheet: View {
     }
 
     private func create() {
-        guard let template else { return }
+        guard let template = chooser.selected else { return }
         do {
             try controller.createProject(name: name, in: location, template: template)
             isPresented = false
         } catch {
             failure = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
         }
+    }
+}
+
+/// The picture of a template: its real preview, or its symbol.
+private struct TemplateArtwork: View {
+    let template: ProjectTemplate
+
+    var body: some View {
+        ZStack {
+            DS.Color.control.color
+            if let url = template.previewURL, let image = NSImage(contentsOf: url) {
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else {
+                Image(systemName: NSImage(systemSymbolName: template.manifest.symbol, accessibilityDescription: nil) != nil ? template.manifest.symbol : "square.dashed")
+                    .font(.system(size: 34, weight: .light))
+                    .foregroundStyle(DS.Color.textSecondary.color)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// One card of the grid. A coming-soon card is dimmed, says so, and cannot be chosen.
+private struct TemplateCard: View {
+    let template: ProjectTemplate
+    let isSelected: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.s) {
+            TemplateArtwork(template: template)
+                .frame(height: 112)
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: DS.Radius.control))
+                .overlay(alignment: .topTrailing) {
+                    if !template.isAvailable {
+                        Text("Coming Soon")
+                            .font(DS.Font.secondary.weight(.semibold))
+                            .padding(.horizontal, DS.Space.s)
+                            .padding(.vertical, 3)
+                            .background(.regularMaterial, in: Capsule())
+                            .padding(DS.Space.s)
+                    }
+                }
+            Text(template.title).font(DS.Font.sectionTitle)
+            Text(template.summary)
+                .font(DS.Font.secondary)
+                .foregroundStyle(DS.Color.textSecondary.color)
+                .lineLimit(2, reservesSpace: true)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(DS.Space.s)
+        .background(DS.Color.panel.color, in: RoundedRectangle(cornerRadius: DS.Radius.popover))
+        .overlay {
+            RoundedRectangle(cornerRadius: DS.Radius.popover)
+                .strokeBorder(
+                    isSelected ? DS.Color.brandAccent.color : DS.Color.separator.color, lineWidth: isSelected ? 2 : 1)
+        }
+        .opacity(template.isAvailable ? 1 : 0.55)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "\(template.title), \(template.manifest.category). \(template.summary)\(template.isAvailable ? "" : " Coming soon, not available.")")
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 }

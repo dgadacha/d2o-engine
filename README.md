@@ -85,6 +85,8 @@ Des composants de gameplay génériques, ajoutés par **Add Component** et régl
 | [Character Motor](docs/behaviors/character-motor.md) | Déplacement d'un personnage : sol, pentes, marches, murs, saut |
 | [Player Input](docs/behaviors/player-input.md) | Clavier du joueur vers le Character Motor |
 | [First Person Camera](docs/behaviors/first-person-camera.md) | Caméra aux yeux d'une cible, tournée à la souris |
+| [Kill Zone](docs/behaviors/kill-zone.md) | Volume qui renvoie un personnage à son point de réapparition, ou le tue |
+| [Checkpoint](docs/behaviors/checkpoint.md) | Point de réapparition, pris en y entrant |
 
 ## Architecture
 
