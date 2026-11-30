@@ -55,6 +55,9 @@ final class MetalViewportView: NSView {
     }
 
     var isAttached: Bool { attachedSize != nil }
+    /// How many times a surface was created for this view. Hiding a panel
+    /// must not change it.
+    private(set) var attachCount = 0
 
     // MARK: Lifecycle
 
@@ -86,6 +89,7 @@ final class MetalViewportView: NSView {
             if attachedSize == nil {
                 try session.attachViewport(view: Unmanaged.passUnretained(self).toOpaque(), size: size)
                 attachedSize = size
+                attachCount += 1
                 startDisplayLink()
             } else if attachedSize != size {
                 try session.resizeViewport(size)

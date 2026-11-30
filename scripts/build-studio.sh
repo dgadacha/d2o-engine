@@ -43,6 +43,18 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp "$BINARY" "$APP/Contents/MacOS/D2OStudio"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+# Project templates ship inside the application.
+mkdir -p "$APP/Contents/Resources"
+# Application icon: every size macOS asks for, from the 1024 px source.
+ICONSET="$(mktemp -d)/AppIcon.iconset"
+mkdir -p "$ICONSET"
+for SIZE in 16 32 128 256 512; do
+  sips -z "$SIZE" "$SIZE" Resources/AppIcon.png --out "$ICONSET/icon_${SIZE}x${SIZE}.png" >/dev/null
+  sips -z "$((SIZE * 2))" "$((SIZE * 2))" Resources/AppIcon.png --out "$ICONSET/icon_${SIZE}x${SIZE}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+rm -rf "$(dirname "$ICONSET")"
+cp -R "$ROOT/templates" "$APP/Contents/Resources/Templates"
 # Ad-hoc signature so that macOS runs the bundle locally. Not a Developer ID.
 codesign --force --sign - "$APP" >/dev/null 2>&1
 echo "built $APP ($CONFIG)"

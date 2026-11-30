@@ -8,15 +8,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use bevy::app::PluginsState;
+use bevy::light::DirectionalLightShadowMap;
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{
-    ExitCondition, PrimaryWindow, RawHandleWrapper, WindowCreated, WindowResized, WindowResolution,
-    WindowScaleFactorChanged, WindowWrapper,
+    ExitCondition, PresentMode, PrimaryWindow, RawHandleWrapper, WindowCreated, WindowResized,
+    WindowResolution, WindowScaleFactorChanged, WindowWrapper,
 };
 use engine_runtime::{
-    ObjectId, ObjectIndex, ScenePlugin, SceneState, SimulationPlugin, SimulationStats,
+    ObjectId, ObjectIndex, SceneDocument, ScenePlugin, SceneState, SimulationPlugin,
+    SimulationStats,
 };
 
 use crate::camera::{OrbitCamera, drive_orbit_camera};
@@ -24,6 +26,11 @@ use crate::viewport::{HostView, ViewportInput, ViewportInputQueue, ViewportSize}
 
 /// Logging is process-wide: only the first session of a process installs it.
 static LOGGING_INSTALLED: AtomicBool = AtomicBool::new(false);
+
+/// Side of each shadow cascade in the editing viewport, in texels. Bevy's
+/// default of 2048 costs about 50 MiB more for the four cascades (measured in
+/// docs/STATUS.md); the player keeps the default.
+const EDITOR_SHADOW_MAP_SIZE: usize = 1024;
 
 /// Number of recent ticks kept for the timing percentiles.
 const TIMING_WINDOW: usize = 240;
@@ -41,6 +48,8 @@ pub struct SessionStats {
     pub viewport_attached: bool,
     pub viewport_width_px: u32,
     pub viewport_height_px: u32,
+    /// Changes whenever the scene document does. See [`EditorSession::scene_snapshot_json`].
+    pub scene_revision: u64,
 }
 
 pub struct EditorSession {
@@ -92,6 +101,9 @@ impl EditorSession {
                 },
             ))
             .init_resource::<ViewportInputQueue>()
+            .insert_resource(DirectionalLightShadowMap {
+                size: EDITOR_SHADOW_MAP_SIZE,
+            })
             .add_systems(Startup, spawn_editor_camera)
             .add_systems(PostStartup, silence_scene_cameras)
             .add_systems(Update, drive_orbit_camera);
@@ -149,6 +161,10 @@ impl EditorSession {
                 Window {
                     title: "D2O Studio viewport".into(),
                     resolution: resolution(size),
+                    // The host calls `tick` from its display link, so frames are
+                    // already paced. Without this the render thread waits for the
+                    // display and `tick` waits for the render thread.
+                    present_mode: PresentMode::AutoNoVsync,
                     ..default()
                 },
                 PrimaryWindow,
@@ -249,6 +265,26 @@ impl EditorSession {
         Ok(())
     }
 
+    /// The whole scene document as JSON, for the host to show:
+    /// `{"revision": 0, "project": {...}, "scene": {...}}`, where `project`
+    /// and `scene` have the same shape as the files on disk.
+    ///
+    /// The host reads it once, then again only when `scene_revision` in
+    /// [`SessionStats`] changes. It is never needed once per frame.
+    pub fn scene_snapshot_json(&self) -> Result<String, String> {
+        let document = self
+            .app
+            .world()
+            .get_resource::<SceneDocument>()
+            .ok_or("no scene is loaded")?;
+        serde_json::to_string(&serde_json::json!({
+            "revision": document.revision,
+            "project": document.project,
+            "scene": document.scene,
+        }))
+        .map_err(|error| format!("cannot encode the scene: {error}"))
+    }
+
     pub fn orbit_camera(&mut self) -> Option<OrbitCamera> {
         let world = self.app.world_mut();
         world.query::<&OrbitCamera>().iter(world).next().copied()
@@ -291,6 +327,9 @@ impl EditorSession {
             viewport_attached: self.window.is_some(),
             viewport_width_px: width,
             viewport_height_px: height,
+            scene_revision: world
+                .get_resource::<SceneDocument>()
+                .map_or(0, |document| document.revision),
         }
     }
 }

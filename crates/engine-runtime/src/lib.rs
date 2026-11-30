@@ -12,7 +12,9 @@ pub mod smoke;
 use bevy::prelude::*;
 
 pub use launch::{LaunchOptions, SmokeOptions};
-pub use scene::{ObjectId, ObjectIndex, ProjectRoot, ScenePlugin, SceneState, spawn_scene};
+pub use scene::{
+    ObjectId, ObjectIndex, ProjectRoot, SceneDocument, ScenePlugin, SceneState, spawn_scene,
+};
 pub use scripting::{ScriptHost, ScriptingPlugin};
 pub use simulation::{FIXED_HZ, MAX_CATCH_UP_TICKS, SimulationPlugin, SimulationStats};
 pub use smoke::SmokePlugin;

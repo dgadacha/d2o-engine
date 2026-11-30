@@ -69,3 +69,17 @@ Le protocole de commandes, de snapshots et de deltas de la section 3.2 n'existe 
 - Empreinte mémoire de 680 à 830 Mio avec un viewport Retina, pour un budget de 300 Mo. Voir `docs/STATUS.md`.
 - L'ouverture d'un projet est synchrone sur le thread principal.
 - Une fenêtre masquée par d'autres n'est pas dessinée (comportement de wgpu). C'est voulu pour l'énergie, mais une capture demandée à ce moment-là est noire.
+
+## Mise à jour du 2026-11-30 — shell de M1
+
+- **Cycle de vie AppKit.** L'application démarre par `NSApplication` et un délégué (`App/main.swift`), sans scène SwiftUI. AppKit possède les fenêtres, la barre de menus, la barre d'outils et les split views ; SwiftUI dessine le contenu des panneaux. Raison : les menus sont construits depuis le registre de commandes, ce que le cycle de vie SwiftUI réécrirait, et les `NSSplitViewController` donnent des tailles lisibles et restaurables par projet.
+- **Viewport stable.** Masquer un panneau replie un élément de split view. La vue Metal vit autant que la fenêtre du projet ; l'auto-test vérifie qu'aucune surface n'est recréée.
+- **Registre de commandes unique** (`StudioKit/Commands`). Menus, barre d'outils, palette et raccourcis exécutent la même commande, avec la même condition d'activation. N'y figure que ce qui fonctionne.
+- **`StudioKit`**, cible testable sans fenêtre ni moteur : design system, commandes, projets, récents, mise en page, modèle de scène.
+- **ABI version 2.** `d2o_scene_snapshot_json` rend le document de scène du moteur (mêmes formes que les fichiers) et `D2OStats.scene_revision` dit quand le relire. Studio le lit à l'ouverture, puis seulement si la révision change. C'est le « snapshot initial » de la section 3.2 ; les commandes et les deltas restent pour M2.
+- **Présentation sans synchronisation verticale** (`PresentMode::AutoNoVsync`). Le display link de la vue cadence déjà les images. Avec la synchronisation, `tick` attendait le thread de rendu qui attendait l'écran.
+- **Ombres de l'éditeur à 1024** au lieu de 2048, pour la mémoire. Le player garde la valeur par défaut.
+- **Mode de langage Swift 6** : l'écart noté plus haut est levé.
+- **Réglages de Studio dans les `UserDefaults`** (récents, mise en page par projet, apparence). Le dossier du projet ne contient aucun état d'éditeur.
+- **Nombres avec un point décimal** quelle que soit la région du Mac, comme dans les fichiers de scène.
+- Les risques « ouverture synchrone » et « 680 à 830 Mio » sont remplacés par les mesures de `docs/STATUS.md` : ouverture en 40 à 50 ms, empreinte de 343 à 349 Mo.

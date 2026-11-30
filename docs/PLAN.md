@@ -35,20 +35,27 @@ Règles de conduite :
 
 ## M1 — Shell Studio
 
-- [ ] Réduire l'empreinte mémoire du viewport (MSAA, ombres, échelle de rendu) avant d'empiler l'interface
-- [ ] Ouverture de projet hors du thread principal, avec progression
-- [ ] Fenêtre Welcome : New, Open, récents ; templates Empty 3D
-- [ ] Workspace : navigateur, viewport, inspecteur, tiroir bas, panneaux redimensionnables et masquables, état restauré
-- [ ] Toolbar et menus natifs sur un registre de commandes unique
-- [ ] Design system : tokens, composants (PropertyRow, NumericField, Vector3Field, EmptyState…)
-- [ ] Thèmes clair et sombre, préférences
-- [ ] Palette de commandes ⌘K
-- [ ] Mode de langage Swift 6
-- [ ] Gate : navigation clavier et resize sans clipping
+- [x] Empreinte mémoire mesurée par catégorie et réduite (ombres de l'éditeur à 1024) : 395 → 345 Mo ; essais MSAA et échelle de rendu non concluants
+- [ ] Empreinte sous 300 Mo, ou budget révisé : 195 Mo de mémoire graphique d'origine non identifiée
+- [x] Ouverture de projet mesurée : 40 à 50 ms, pas de thread nécessaire ; première image 120 à 135 ms
+- [x] Thread principal : présentation sans attente de l'écran, p95 de `tick` de 7 ms à moins de 2 ms
+- [x] Instantané de scène du moteur vers Studio (ABI version 2, révision de scène)
+- [x] Fenêtre Welcome : New, Open, récents ; template Empty 3D embarqué
+- [x] Workspace : navigateur, viewport, inspecteur, panneau du bas, redimensionnables et masquables, état restauré par projet
+- [x] Toolbar et menus natifs sur un registre de commandes unique
+- [x] Design system : tokens, PanelHeader, PropertyRow, Vector3Value, ComponentSection, EmptyState, StatusIndicator, DiagnosticRow, SearchField
+- [ ] Composants d'édition (NumericField, Vector3Field, AssetPicker, AssetThumbnail) : avec M2
+- [x] Thèmes clair et sombre, préférences
+- [x] Palette de commandes ⌘K (Actions, Objects)
+- [x] Mode de langage Swift 6
+- [x] Icône de l'application
+- [x] Gate, partie automatique : Tab entre viewport et panneaux, 1024 × 640 sans chevauchement ni contenu coupé
+- [ ] Passe complète de l'auto-test à 59 sur 59, écran déverrouillé
+- [ ] Gate, partie manuelle : clics, raccourcis frappés, VoiceOver, Full Keyboard Access (liste dans STATUS)
 
 ## M2 — Édition
 
-- [ ] Protocole FFI : commandes groupées, snapshot initial, deltas versionnés, révisions de scène
+- [ ] Protocole FFI : commandes groupées, deltas versionnés (le snapshot initial et la révision existent depuis M1)
 - [ ] Scene Navigator : arbre, sélection, renommage, duplication, suppression, reparentage sans cycle
 - [ ] Picking et surbrillance
 - [ ] Gizmos translation, rotation, échelle, local/global

@@ -6,7 +6,8 @@
  *  - Functions returning int32_t return a D2OStatus. On failure,
  *    d2o_last_error_message() describes it.
  *  - Strings are NUL-terminated UTF-8. Strings passed in are copied; the
- *    caller keeps ownership.
+ *    caller keeps ownership. Strings handed out through an out pointer
+ *    belong to the caller, who frees them with d2o_string_free.
  *  - A Rust panic never crosses this boundary: it is reported as
  *    D2O_PANICKED and the session then only accepts d2o_session_destroy.
  *
@@ -22,7 +23,7 @@ extern "C" {
 #endif
 
 /* Bumped on any incompatible change of this file. */
-#define D2O_ABI_VERSION 1u
+#define D2O_ABI_VERSION 2u
 
 typedef enum D2OStatus {
     D2O_OK = 0,
@@ -55,6 +56,8 @@ typedef struct D2OStats {
     uint32_t viewport_attached; /* 0 or 1 */
     uint32_t viewport_width_px;
     uint32_t viewport_height_px;
+    uint32_t reserved;       /* padding, always 0 */
+    uint64_t scene_revision; /* changes when the scene document does */
 } D2OStats;
 
 /* Editor camera: orbit around `pivot`, angles in radians, distance in meters. */
@@ -101,6 +104,12 @@ int32_t d2o_input_scroll(D2OSession *session, float dx, float dy);
 
 int32_t d2o_session_stats(D2OSession *session, D2OStats *out_stats);
 int32_t d2o_camera_state(D2OSession *session, D2OCameraState *out_state);
+
+/* The scene document as JSON: {"revision": n, "project": {...}, "scene": {...}},
+ * with the same shapes as project.json and the scene file. Read it once, then
+ * again only when D2OStats.scene_revision changes. Free with d2o_string_free. */
+int32_t d2o_scene_snapshot_json(D2OSession *session, char **out_json);
+void d2o_string_free(char *text);
 
 /* Writes a PNG of the viewport after one of the next ticks. */
 int32_t d2o_viewport_screenshot(D2OSession *session, const char *png_path);

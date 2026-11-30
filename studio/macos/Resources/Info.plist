@@ -10,6 +10,8 @@
     <string>com.deedoolabs.d2o.studio</string>
     <key>CFBundleExecutable</key>
     <string>D2OStudio</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

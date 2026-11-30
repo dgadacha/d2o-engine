@@ -50,6 +50,18 @@ pub enum SceneState {
     Failed(String),
 }
 
+/// The scene as it is stored on disk, kept next to the entities made from it.
+///
+/// It keeps what the ECS does not: unknown components, file order, the scene
+/// id. `revision` grows every time the document changes, so that a host can
+/// tell whether what it shows is stale.
+#[derive(Resource, Debug, Clone, PartialEq)]
+pub struct SceneDocument {
+    pub project: ProjectFile,
+    pub scene: SceneFile,
+    pub revision: u64,
+}
+
 /// Loads the main scene of the project at startup.
 pub struct ScenePlugin {
     pub project_root: PathBuf,
@@ -79,16 +91,24 @@ fn forget_removed_object(
 fn load_main_scene(world: &mut World) {
     let root = world.resource::<ProjectRoot>().0.clone();
     let loaded = ProjectFile::load(&root).and_then(|project| {
-        io::load_scene(&project.main_scene_path(&root)).map_err(|errors| describe(&errors))
+        io::load_scene(&project.main_scene_path(&root))
+            .map(|scene| (project, scene))
+            .map_err(|errors| describe(&errors))
     });
     let state = match loaded {
-        Ok(scene) => {
+        Ok((project, scene)) => {
             let entities = spawn_scene(world, &scene);
             info!("scene {} loaded: {} objects", scene.name, entities.len());
-            SceneState::Loaded {
-                name: scene.name,
+            let state = SceneState::Loaded {
+                name: scene.name.clone(),
                 objects: entities.len(),
-            }
+            };
+            world.insert_resource(SceneDocument {
+                project,
+                scene,
+                revision: 0,
+            });
+            state
         }
         Err(message) => {
             error!("cannot load the main scene:\n{message}");

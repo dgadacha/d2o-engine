@@ -42,6 +42,8 @@ public struct EngineStats: Equatable {
     public var viewportAttached: Bool
     public var viewportWidthPx: UInt32
     public var viewportHeightPx: UInt32
+    /// Changes when the scene document does.
+    public var sceneRevision: UInt64
 }
 
 public struct CameraState: Equatable {
@@ -60,7 +62,8 @@ public final class EngineSession {
     public static var abiVersion: UInt32 { d2o_abi_version() }
 
     public let projectRoot: URL
-    private var handle: OpaquePointer?
+    // Only touched on the main actor, and in deinit when nothing else can.
+    nonisolated(unsafe) private var handle: OpaquePointer?
 
     /// Opens a project folder and loads its main scene.
     public init(projectRoot: URL) throws {
@@ -133,7 +136,8 @@ public final class EngineSession {
             tickMsMax: raw.tick_ms_max,
             viewportAttached: raw.viewport_attached != 0,
             viewportWidthPx: raw.viewport_width_px,
-            viewportHeightPx: raw.viewport_height_px)
+            viewportHeightPx: raw.viewport_height_px,
+            sceneRevision: raw.scene_revision)
     }
 
     public func cameraState() throws -> CameraState {
@@ -144,6 +148,15 @@ public final class EngineSession {
             yaw: raw.yaw,
             pitch: raw.pitch,
             distance: raw.distance)
+    }
+
+    /// The scene document as JSON (see `d2o_scene_snapshot_json`). Read it
+    /// again only when `stats().sceneRevision` changes.
+    public func sceneSnapshotJSON() throws -> String {
+        var text: UnsafeMutablePointer<CChar>?
+        try Self.check(d2o_scene_snapshot_json(handle, &text))
+        defer { d2o_string_free(text) }
+        return text.map { String(cString: $0) } ?? ""
     }
 
     /// Asks for a PNG of the viewport; the file is written after a later tick.

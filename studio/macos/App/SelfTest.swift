@@ -1,6 +1,7 @@
 import AppKit
 import EngineBridge
 import QuartzCore
+import StudioKit
 
 /// Automated check of the native viewport integration, run with
 /// `--self-test <report.json>`. It drives the real window and exits with a
@@ -20,12 +21,14 @@ final class SelfTest {
         var notes: [String] = []
     }
 
-    private let model: StudioModel
+    private let controller: StudioController
+    private var model: StudioModel { controller.model }
     private let reportURL: URL
     private var report = Report()
 
-    init(model: StudioModel, reportURL: URL) {
-        self.model = model
+    init(controller: StudioController, reportURL: URL) {
+        self.controller = controller
+        controller.presentsAlerts = false
         self.reportURL = reportURL
     }
 
@@ -57,7 +60,7 @@ final class SelfTest {
     }
 
     private func ticks() -> UInt64 {
-        (try? model.session?.stats().ticks) ?? 0
+        (try? model.session?.stats())?.ticks ?? 0
     }
 
     /// Resident memory the system charges to this process, in MiB.
@@ -123,7 +126,7 @@ final class SelfTest {
 
     private func execute() async {
         guard model.session != nil else {
-            check("project opened", false, model.errorMessage ?? "pass --project <folder>")
+            check("project opened", false, controller.lastReportedError ?? "pass --project <folder>")
             return
         }
         check("project opened", true)
@@ -261,10 +264,10 @@ final class SelfTest {
         var reopenFailures: [String] = []
         for round in 1...3 {
             let oldView = model.viewport
-            model.close()
+            controller.closeProject()
             await pause(0.3)
             if oldView?.isAttached == true { reopenFailures.append("round \(round): old view still attached") }
-            model.open(projectRoot: project)
+            controller.openProject(at: project)
             let attached = await waitUntil(5) { model.viewport.map { $0 !== oldView && $0.isAttached } ?? false }
             if !attached { reopenFailures.append("round \(round): new view did not attach") }
             let start = ticks()
@@ -276,6 +279,8 @@ final class SelfTest {
             (reopenFailures + [model.errorMessage ?? ""]).joined(separator: " "))
         report.measurements["footprint_after_3_reopens_mib"] = footprintMiB()
         verifyGeometry("after reopening the project")
+
+        await shellChecks(project: project)
 
         guard let liveView = model.viewport, let liveWindow = liveView.window else { return }
 
@@ -327,6 +332,335 @@ final class SelfTest {
         check("no engine error during the run", liveView.lastError == nil && model.errorMessage == nil, model.errorMessage ?? "")
     }
 
+    /// Draws a window's content into a PNG next to the report, for a human to
+    /// look at, title bar included. The Metal viewport stays blank in it: its
+    /// pixels live on the GPU.
+    private func savePicture(of window: NSWindow?, named name: String) {
+        guard let window, let frameView = window.contentView?.superview ?? window.contentView,
+            let layer = frameView.layer
+        else { return }
+        let scale = window.backingScaleFactor
+        let width = Int(frameView.bounds.width * scale), height = Int(frameView.bounds.height * scale)
+        guard width > 0, height > 0,
+            let context = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return }
+        context.scaleBy(x: scale, y: scale)
+        // The presentation layer holds what is on screen, animations included.
+        (layer.presentation() ?? layer).render(in: context)
+        guard let image = context.makeImage() else { return }
+        let url = reportURL.deletingLastPathComponent().appendingPathComponent(name)
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    // MARK: Shell
+
+    private func menuItems(_ menu: NSMenu?) -> [NSMenuItem] {
+        (menu?.items ?? []).flatMap { [$0] + menuItems($0.submenu) }
+    }
+
+    /// Panels, commands, menus, palette, appearance, layout and project
+    /// life cycle, driven through the same commands the user triggers.
+    private func shellChecks(project: URL) async {
+        guard let split = controller.workspace?.split, let view = model.viewport, let window = view.window,
+            let snapshot = model.snapshot, let stats = try? model.session?.stats()
+        else {
+            check("workspace is ready for the shell checks", false)
+            return
+        }
+        let commands = controller.commands
+
+        // The palette and the keyboard focus need Studio to be the active application.
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        let active = await waitUntil(3) { NSApp.isActive && window.isKeyWindow }
+        check(
+            "Studio is the active application", active,
+            active ? "" : "another application took the focus — leave the Mac alone during the self-test")
+
+        // Scene model read from the engine.
+        check(
+            "navigator model lists the engine's objects",
+            !snapshot.scene.objects.isEmpty && snapshot.scene.objects.count == stats.objects
+                && snapshot.revision == stats.sceneRevision,
+            "\(snapshot.scene.objects.count) objects, engine reports \(stats.objects)")
+        if let first = snapshot.scene.objects.first {
+            model.selection = first.id
+            await pause(0.1)
+            check("selecting an object feeds the inspector", model.selectedObject?.id == first.id, first.name)
+        }
+        check(
+            "window shows the project and the scene", window.title == snapshot.project.name
+                && window.subtitle == snapshot.scene.name, "\(window.title) — \(window.subtitle)")
+
+        // Smallest window: every panel keeps its minimum and nothing overlaps.
+        window.setContentSize(
+            NSSize(width: WorkspaceLayout.windowMinimum.width, height: WorkspaceLayout.windowMinimum.height))
+        await pause(0.5)
+        let navigator = split.thickness(.navigator), inspector = split.thickness(.inspector)
+        let drawer = split.thickness(.drawer)
+        check(
+            "panels keep their minimum sizes at 1024x640, without overlap",
+            navigator >= WorkspaceLayout.navigatorRange.lowerBound
+                && inspector >= WorkspaceLayout.inspectorRange.lowerBound
+                && drawer >= WorkspaceLayout.drawerRange.lowerBound
+                && view.bounds.width >= WorkspaceLayout.viewportMinimum.width
+                && view.bounds.height >= WorkspaceLayout.viewportMinimum.height
+                && navigator + inspector + view.bounds.width <= WorkspaceLayout.windowMinimum.width
+                && drawer + view.bounds.height <= split.view.bounds.height,
+            "navigator \(Int(navigator)), viewport \(Int(view.bounds.width))x\(Int(view.bounds.height)), inspector \(Int(inspector)), bottom \(Int(drawer))")
+        verifyGeometry("at the minimum window size with every panel open")
+
+        // Each panel hides and comes back through its command.
+        let attachCount = view.attachCount
+        var toggleFailures: [String] = []
+        for (panel, id) in [
+            (WorkspacePanel.navigator, "view.toggleNavigator"), (.inspector, "view.toggleInspector"),
+            (.drawer, "view.toggleDrawer"),
+        ] {
+            let sizeBefore = split.thickness(panel)
+            let viewportBefore = view.bounds.size
+            let titleBefore = commands.command(id)?.title() ?? ""
+            commands.perform(id)
+            await pause(0.5)
+            let grew = panel == .drawer ? view.bounds.height > viewportBefore.height : view.bounds.width > viewportBefore.width
+            if split.isVisible(panel) || split.thickness(panel) != 0 || !grew { toggleFailures.append("\(panel.title) did not hide") }
+            if commands.command(id)?.title() == titleBefore || !titleBefore.hasPrefix("Hide") {
+                toggleFailures.append("\(panel.title) title did not change")
+            }
+            commands.perform(id)
+            await pause(0.5)
+            if !split.isVisible(panel) || abs(split.thickness(panel) - sizeBefore) > 1 || view.bounds.size != viewportBefore {
+                toggleFailures.append("\(panel.title) came back at \(Int(split.thickness(panel))) instead of \(Int(sizeBefore))")
+            }
+        }
+        check("each panel hides and returns at its size", toggleFailures.isEmpty, toggleFailures.joined(separator: "; "))
+        check(
+            "hiding panels never recreates the viewport surface",
+            view.attachCount == attachCount && view === model.viewport && view.isAttached,
+            "\(view.attachCount) surface(s)")
+        verifyGeometry("after toggling the panels")
+
+        // Menus are built from the registry.
+        let items = menuItems(NSApp.mainMenu)
+        let inMenus = Set(items.compactMap { $0.representedObject as? String })
+        let registered = Set(commands.commands.map(\.id))
+        check(
+            "every command has a menu item and every menu command exists", inMenus == registered,
+            "missing \(registered.subtracting(inMenus).sorted()), unknown \(inMenus.subtracting(registered).sorted())")
+        let keys = items.filter { !$0.keyEquivalent.isEmpty }
+            .map { "\($0.keyEquivalentModifierMask.rawValue)+\($0.keyEquivalent)" }
+        check("no two menu items share a shortcut", Set(keys).count == keys.count, "\(keys.count) shortcuts")
+        let closeItem = items.first { $0.representedObject as? String == "file.closeProject" }
+        check(
+            "menu enabling follows the command", closeItem.map { controller.dispatcher.validateMenuItem($0) } == true)
+
+        // Command palette.
+        let palette = controller.palette
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        _ = await waitUntil(3) { NSApp.isActive && window.isKeyWindow }
+        let activeForPalette = NSApp.isActive
+        commands.perform("view.commandPalette")
+        await pause(0.4)
+        let opened = palette.isOpen
+        palette.model.query = "insp"
+        await pause(0.2)
+        savePicture(of: palette.window, named: "studio-palette.png")
+        let firstResult = palette.model.results.first?.id
+        palette.runSelection()
+        await pause(0.5)
+        check(
+            "palette finds and runs a command", opened && firstResult == "view.toggleInspector" && !palette.isOpen
+                && !split.isVisible(.inspector),
+            "opened: \(opened), Studio active: \(activeForPalette), first result for “insp”: \(firstResult ?? "none")")
+        // Back to a known state whatever happened above.
+        split.setVisible(.inspector, true, animated: false)
+        await pause(0.3)
+        if let target = snapshot.scene.objects.last {
+            commands.perform("view.commandPalette")
+            await pause(0.3)
+            palette.model.query = target.name
+            let found = palette.model.results.first { $0.kind == .object }
+            palette.model.selectedIndex = palette.model.results.firstIndex { $0.id == found?.id } ?? 0
+            palette.runSelection()
+            await pause(0.2)
+            check("palette jumps to a scene object", model.selection == target.id, target.name)
+        }
+        commands.perform("view.commandPalette")
+        await pause(0.3)
+        palette.model.query = "zzzzqqq"
+        let emptyResults = palette.model.results.isEmpty
+        palette.close()
+        check("palette shows no result for nonsense and closes", emptyResults && !palette.isOpen)
+
+        // Appearance.
+        func isDark() -> Bool { window.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua }
+        commands.perform("view.appearance.dark")
+        await pause(0.3)
+        let dark = isDark()
+        savePicture(of: window, named: "studio-workspace-dark.png")
+        commands.perform("view.appearance.light")
+        await pause(0.3)
+        let light = !isDark()
+        savePicture(of: window, named: "studio-workspace-light.png")
+        commands.perform("view.appearance.system")
+        await pause(0.2)
+        check("appearance switches between dark, light and system", dark && light && NSApp.appearance == nil)
+
+        // Keyboard: Tab leaves the viewport and comes back to it.
+        window.makeFirstResponder(view)
+        var stops: [ObjectIdentifier] = []
+        var chain: [String] = []
+        var returned = false
+        var current: NSView = view
+        for _ in 0..<24 {
+            // What the Tab key does: move on from the control that has the focus.
+            window.selectKeyView(following: current)
+            guard let responder = window.firstResponder as? NSView else { break }
+            // A text field edits through a shared field editor: the field is its delegate.
+            let owner = ((responder as? NSText)?.delegate as? NSView) ?? responder
+            if owner === view {
+                returned = true
+                break
+            }
+            stops.append(ObjectIdentifier(owner))
+            chain.append(String(describing: type(of: owner)))
+            current = owner
+        }
+        check(
+            "Tab moves the keyboard focus out of the viewport and back", returned && !stops.isEmpty,
+            "\(Set(stops).count) other stop(s), chain: \(chain.prefix(6))")
+        window.makeFirstResponder(view)
+
+        // Layout is restored for the project.
+        window.setContentSize(NSSize(width: 1300, height: 820))
+        await pause(0.3)
+        split.splitView.setPosition(260, ofDividerAt: 0)
+        if split.isVisible(.inspector) { commands.perform("view.toggleInspector") }
+        await pause(0.5)
+        controller.closeProject()
+        await pause(0.4)
+        check(
+            "closing the project shows Welcome with the project in the recents",
+            controller.isWelcomeVisible && controller.workspace == nil && !controller.hasProject
+                && controller.recents.first?.path == project.standardizedFileURL.path
+                && !commands.isEnabled("file.closeProject"),
+            controller.recents.first?.path ?? "no recent")
+        let welcomeWindow = NSApp.windows.first { $0.title.hasPrefix("Welcome") }
+        savePicture(of: welcomeWindow, named: "studio-welcome.png")
+        commands.perform("file.newProject")
+        await pause(0.8)
+        savePicture(of: welcomeWindow?.attachedSheet, named: "studio-new-project.png")
+        check("New Project opens its sheet on the Welcome window", welcomeWindow?.attachedSheet != nil)
+        controller.welcomeModel.isCreatingProject = false
+        await pause(0.6)
+        commands.perform("app.settings")
+        await pause(0.4)
+        let settingsWindow = NSApp.windows.first { $0.title == "Settings" && $0.isVisible }
+        savePicture(of: settingsWindow, named: "studio-settings.png")
+        check("Settings opens its window", settingsWindow != nil)
+        settingsWindow?.close()
+        controller.openProject(at: project)
+        _ = await waitUntil(5) { model.viewport?.isAttached == true }
+        await pause(0.5)
+        if let restored = controller.workspace?.split {
+            check(
+                "panel layout is restored when the project reopens",
+                !restored.isVisible(.inspector) && abs(restored.thickness(.navigator) - 260) <= 1
+                    && restored.isVisible(.drawer) && !controller.isWelcomeVisible,
+                "navigator \(Int(restored.thickness(.navigator))) pt, inspector visible: \(restored.isVisible(.inspector))")
+            commands.perform("view.toggleInspector")
+            await pause(0.5)
+        } else {
+            check("panel layout is restored when the project reopens", false, "no workspace")
+        }
+
+        // A folder that is not a project: readable reason, nothing changes.
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("d2o-selftest-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let refused = !controller.openProject(at: scratch)
+        check(
+            "a folder without project.json is refused and the open project stays",
+            refused && (controller.lastReportedError ?? "").contains("no project.json")
+                && model.projectURL == project.standardizedFileURL && model.viewport?.isAttached == true,
+            controller.lastReportedError ?? "")
+
+        // A project whose scene the engine refuses, while another is open:
+        // Studio must come back to Welcome, not end up with no window.
+        let broken = scratch.appendingPathComponent("Broken")
+        try? FileManager.default.createDirectory(at: broken.appendingPathComponent("scenes"), withIntermediateDirectories: true)
+        try? #"{"schemaVersion":1,"name":"Broken","mainScene":"scenes/Main.scene.json"}"#
+            .write(to: broken.appendingPathComponent("project.json"), atomically: true, encoding: .utf8)
+        try? "{ not a scene".write(
+            to: broken.appendingPathComponent("scenes/Main.scene.json"), atomically: true, encoding: .utf8)
+        let brokenRefused = !controller.openProject(at: broken)
+        await pause(0.5)
+        check(
+            "a project with a broken scene is refused and Welcome comes back",
+            brokenRefused && !controller.hasProject && controller.isWelcomeVisible && controller.workspace == nil
+                && !(controller.lastReportedError ?? "").isEmpty,
+            controller.lastReportedError ?? "")
+        controller.openProject(at: project)
+        _ = await waitUntil(5) { model.viewport?.isAttached == true }
+        await pause(0.3)
+
+        // Closing the window the way the user does (red button, ⌘W).
+        controller.workspace?.window?.performClose(nil)
+        await pause(0.6)
+        check(
+            "closing the project window closes the project and shows Welcome",
+            !controller.hasProject && controller.workspace == nil && controller.isWelcomeVisible
+                && NSApp.windows.contains { $0.isVisible })
+        controller.openProject(at: project)
+        _ = await waitUntil(5) { model.viewport?.isAttached == true }
+        await pause(0.3)
+
+        // New project from the bundled template.
+        guard let template = controller.templates.templates.first else {
+            check("a project is created from a bundled template and opens", false, "no template in the application")
+            return
+        }
+        do {
+            // With the sheet open, as when the user presses Create.
+            commands.perform("file.newProject")
+            await pause(0.8)
+            let sheetWasOpen = controller.welcomeHasSheet
+            try controller.createProject(name: "Self Test Game", in: scratch, template: template)
+            _ = await waitUntil(5) { model.viewport?.isAttached == true }
+            await pause(0.8)
+            check(
+                "creating from the New Project sheet closes the sheet and Welcome",
+                sheetWasOpen && !controller.isWelcomeVisible && !controller.welcomeHasSheet
+                    && !controller.welcomeModel.isCreatingProject)
+            let created = scratch.appendingPathComponent("Self Test Game")
+            check(
+                "a project is created from a bundled template and opens",
+                model.projectURL == created.standardizedFileURL && model.projectName == "Self Test Game"
+                    && (model.snapshot?.scene.objects.count ?? 0) > 0 && controller.workspace?.window?.title == "Self Test Game",
+                "\(model.snapshot?.scene.objects.count ?? 0) objects from “\(template.title)”")
+            var refusedTwice = false
+            do {
+                try controller.createProject(name: "Self Test Game", in: scratch, template: template)
+            } catch {
+                refusedTwice = (error as? ProjectError) == .alreadyExists(created)
+            }
+            check("creating over an existing folder is refused", refusedTwice)
+        } catch {
+            check("a project is created from a bundled template and opens", false, "\(error)")
+        }
+        controller.openProject(at: project)
+        _ = await waitUntil(5) { model.viewport?.isAttached == true && model.projectURL == project.standardizedFileURL }
+        try? FileManager.default.removeItem(at: scratch)
+        let stale = controller.recents.first { $0.name == "Self Test Game" }
+        check(
+            "a recent project whose folder is gone stays listed as unavailable",
+            stale != nil && stale?.isAvailable == false && controller.recents.first?.isAvailable == true)
+        await pause(0.5)
+    }
+
     private func finish() {
         let failed = report.checks.filter { !$0.passed }.count
         #if DEBUG
@@ -343,7 +677,7 @@ final class SelfTest {
             print(String(format: "SELFTEST measure %@ = %.2f", name, value))
         }
         print("SELFTEST \(report.checks.count - failed)/\(report.checks.count) checks passed")
-        model.close()
+        controller.prepareToTerminate()
         exit(failed == 0 ? 0 : 1)
     }
 }

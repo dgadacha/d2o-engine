@@ -90,4 +90,19 @@ final class EngineSessionTests: XCTestCase {
             session.close()
         }
     }
+
+    func testSceneSnapshotDescribesTheLoadedScene() throws {
+        let session = try EngineSession(
+            projectRoot: try repoRoot.appendingPathComponent("examples/basic-scene"))
+        defer { session.close() }
+        let json = try session.sceneSnapshotJSON()
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        XCTAssertEqual(root["revision"] as? Int, 0)
+        XCTAssertEqual(try session.stats().sceneRevision, 0)
+        let scene = try XCTUnwrap(root["scene"] as? [String: Any])
+        let objects = try XCTUnwrap(scene["objects"] as? [[String: Any]])
+        XCTAssertEqual(objects.count, try session.stats().objects)
+        XCTAssertNotNil((root["project"] as? [String: Any])?["name"] as? String)
+        XCTAssertNotNil(UUID(uuidString: try XCTUnwrap(objects.first?["id"] as? String)))
+    }
 }

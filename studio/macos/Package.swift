@@ -24,18 +24,29 @@ let package = Package(
                 .linkedLibrary("objc"),
             ]
         ),
+        // Everything of Studio that does not need a window or the engine:
+        // design system, command registry, project files, scene model, layout.
+        .target(name: "StudioKit", path: "StudioKit"),
         .executableTarget(
             name: "D2OStudio",
-            dependencies: ["EngineBridge"],
+            dependencies: ["EngineBridge", "StudioKit"],
             path: ".",
-            exclude: ["EngineBridge", "Tests", "Resources"],
-            sources: ["App", "Viewport", "Workspace"]
+            exclude: ["EngineBridge", "StudioKit", "Tests", "Resources"],
+            sources: [
+                "App", "Viewport", "Workspace", "Welcome", "Inspector", "SceneNavigator", "Palette",
+                "Settings",
+            ]
         ),
         .testTarget(
             name: "EngineBridgeTests",
             dependencies: ["EngineBridge"],
             path: "Tests/EngineBridgeTests"
         ),
+        .testTarget(
+            name: "StudioKitTests",
+            dependencies: ["StudioKit"],
+            path: "Tests/StudioKitTests"
+        ),
     ],
-    swiftLanguageModes: [.v5]
+    swiftLanguageModes: [.v6]
 )

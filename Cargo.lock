@@ -2308,6 +2308,7 @@ dependencies = [
  "bevy",
  "engine-runtime",
  "raw-window-handle",
+ "serde_json",
 ]
 
 [[package]]

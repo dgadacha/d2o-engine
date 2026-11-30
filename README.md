@@ -4,7 +4,7 @@ Moteur 3D natif pour développeurs indépendants, écrit en Rust sur Bevy. Cible
 
 Développé par Deedoo Labs. L'éditeur s'appelle D2O Studio : une application macOS native en SwiftUI et AppKit, dans laquelle le moteur Rust dessine avec Metal.
 
-État : spike natif validé sur macOS ARM64. Voir `docs/STATUS.md` pour ce qui est réellement vérifié.
+État : shell de Studio (M1) en place sur macOS ARM64 : Welcome, workspace à panneaux, menus, palette de commandes. Voir `docs/STATUS.md` pour ce qui est réellement vérifié.
 
 ## Documents
 
@@ -27,10 +27,14 @@ scripts/build-studio.sh
 ```
 
 ```bash
+open "dist/D2O Studio.app"
+```
+
+```bash
 "dist/D2O Studio.app/Contents/MacOS/D2OStudio" --project examples/basic-scene
 ```
 
-Auto-test : l'application pilote sa fenêtre (resize, entrées, minimisation, plein écran), écrit un rapport et quitte avec un code d'erreur si un contrôle échoue.
+Auto-test : l'application pilote ses fenêtres (viewport, panneaux, menus, palette, création de projet), écrit un rapport et quitte avec un code d'erreur si un contrôle échoue.
 
 ```bash
 "dist/D2O Studio.app/Contents/MacOS/D2OStudio" --project examples/basic-scene --self-test "$PWD/artifacts/studio-selftest.json"
@@ -68,8 +72,10 @@ crates/
   player/              runtime sans éditeur
   engine-editor/       ancien éditeur egui, gelé (ADR 0004)
 studio/macos/          D2O Studio (SwiftUI, AppKit)
+  StudioKit/           design system, commandes, projets, modèle de scène (testable)
+  EngineBridge/        wrapper Swift de l'ABI C
 examples/basic-scene/  scène d'exemple
 templates/empty-3d/    modèle de projet vide
-scripts/               build de Studio
+scripts/               build de Studio, mesure mémoire
 tools/                 génération d'assets de test
 ```

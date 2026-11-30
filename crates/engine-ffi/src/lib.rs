@@ -11,7 +11,7 @@ use std::ptr::NonNull;
 
 use engine_editor_api::{EditorSession, PointerButton, ViewportInput, ViewportSize};
 
-pub const D2O_ABI_VERSION: u32 = 1;
+pub const D2O_ABI_VERSION: u32 = 2;
 
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +43,9 @@ pub struct D2OStats {
     pub viewport_attached: u32,
     pub viewport_width_px: u32,
     pub viewport_height_px: u32,
+    /// Explicit padding, always 0.
+    pub reserved: u32,
+    pub scene_revision: u64,
 }
 
 #[repr(C)]
@@ -381,9 +384,47 @@ pub unsafe extern "C" fn d2o_session_stats(
                 viewport_attached: u32::from(stats.viewport_attached),
                 viewport_width_px: stats.viewport_width_px,
                 viewport_height_px: stats.viewport_height_px,
+                reserved: 0,
+                scene_revision: stats.scene_revision,
             });
             Ok(())
         })
+    }
+}
+
+/// # Safety
+/// `session` as in [`with_session`]; `out_json` is null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_scene_snapshot_json(
+    session: *mut D2OSession,
+    out_json: *mut *mut c_char,
+) -> i32 {
+    if out_json.is_null() {
+        return fail(D2OStatus::NullArgument, "out_json is NULL");
+    }
+    // SAFETY: checked non-null and writable per contract.
+    unsafe { out_json.write(std::ptr::null_mut()) };
+    // SAFETY: forwarded contract.
+    unsafe {
+        with_session(session, |session| {
+            let json = session.scene_snapshot_json()?;
+            let text = CString::new(json).map_err(|_| "the scene contains a NUL character")?;
+            // SAFETY: checked non-null and writable per contract.
+            out_json.write(text.into_raw());
+            Ok(())
+        })
+    }
+}
+
+/// Frees a string returned by the engine. NULL is ignored.
+///
+/// # Safety
+/// `text` is null or a pointer returned through an `out_json` argument, freed once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_string_free(text: *mut c_char) {
+    if !text.is_null() {
+        // SAFETY: the pointer comes from `CString::into_raw` per contract.
+        drop(unsafe { CString::from_raw(text) });
     }
 }
 
@@ -467,6 +508,8 @@ mod tests {
             "d2o_session_stats",
             "d2o_camera_state",
             "d2o_viewport_screenshot",
+            "d2o_scene_snapshot_json",
+            "d2o_string_free",
         ] {
             assert!(
                 HEADER.contains(&format!("{name}(")),
@@ -477,7 +520,7 @@ mod tests {
         let exported = include_str!("lib.rs")
             .matches("extern \"C\" fn d2o_")
             .count();
-        assert_eq!(exported, 14, "update the header and this test together");
+        assert_eq!(exported, 16, "update the header and this test together");
     }
 
     #[test]
@@ -498,7 +541,7 @@ mod tests {
                 "{name} differs from the header"
             );
         }
-        assert_eq!(std::mem::size_of::<D2OStats>(), 48);
+        assert_eq!(std::mem::size_of::<D2OStats>(), 56);
         assert_eq!(std::mem::size_of::<D2OCameraState>(), 24);
     }
 
@@ -524,6 +567,11 @@ mod tests {
                 d2o_input_pointer_button(std::ptr::null_mut(), 9, 1),
                 D2OStatus::InvalidArgument as i32
             );
+            assert_eq!(
+                d2o_scene_snapshot_json(std::ptr::null_mut(), std::ptr::null_mut()),
+                D2OStatus::NullArgument as i32
+            );
+            d2o_string_free(std::ptr::null_mut());
             assert_eq!(
                 d2o_input_scroll(std::ptr::null_mut(), f32::NAN, 0.0),
                 D2OStatus::InvalidArgument as i32

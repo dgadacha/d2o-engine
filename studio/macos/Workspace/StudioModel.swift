@@ -1,53 +1,58 @@
 import AppKit
 import EngineBridge
+import StudioKit
 import SwiftUI
 
-/// Presentation state of the Studio window. The engine stays the source of
-/// truth; this only holds what the UI shows.
+/// Presentation state of the open project. The engine stays the source of
+/// truth for the scene; this holds what the windows show.
 @MainActor
 final class StudioModel: ObservableObject {
     @Published private(set) var session: EngineSession?
-    @Published private(set) var projectName: String?
+    @Published private(set) var projectURL: URL?
+    @Published private(set) var snapshot: SceneSnapshot?
+    @Published var selection: UUID?
+    /// Set when the engine stops with an error it cannot recover from.
     @Published private(set) var errorMessage: String?
-    @Published private(set) var stats: EngineStats?
-    @Published var showsDiagnostics = true
 
-    /// The live viewport, for the self-test. Not retained.
+    /// Numbers that change several times a second live in their own object,
+    /// so that the navigator and the inspector are not redrawn with them.
+    let diagnostics = DiagnosticsModel()
+
+    /// The live viewport. Not retained.
     private(set) weak var viewport: MetalViewportView?
     private var statsTimer: Timer?
 
-    func open(projectRoot: URL) {
+    var projectName: String? { snapshot?.project.name ?? projectURL?.lastPathComponent }
+    var selectedObject: SceneObject? { snapshot?.object(selection) }
+
+    /// Opens a project folder: creates the engine session and reads the scene.
+    func open(projectRoot: URL) throws {
         close()
+        let session = try EngineSession(projectRoot: projectRoot)
         do {
-            session = try EngineSession(projectRoot: projectRoot)
-            projectName = projectRoot.lastPathComponent
-            errorMessage = nil
-            startStatsTimer()
+            snapshot = try SceneSnapshot.decode(try session.sceneSnapshotJSON())
         } catch {
-            errorMessage = String(describing: error)
+            session.close()
+            throw error
         }
+        self.session = session
+        projectURL = projectRoot
+        selection = nil
+        errorMessage = nil
+        startStatsTimer()
     }
 
     func close() {
         statsTimer?.invalidate()
         statsTimer = nil
         viewport?.detach()
+        viewport = nil
         session?.close()
         session = nil
-        stats = nil
-        projectName = nil
-    }
-
-    func chooseProject() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.message = "Choose a D2O project folder"
-        panel.prompt = "Open"
-        if panel.runModal() == .OK, let url = panel.url {
-            open(projectRoot: url)
-        }
+        snapshot = nil
+        selection = nil
+        projectURL = nil
+        diagnostics.stats = nil
     }
 
     func register(viewport: MetalViewportView) {
@@ -58,13 +63,29 @@ final class StudioModel: ObservableObject {
         errorMessage = message
     }
 
-    /// Engine numbers are read four times a second, never once per frame.
+    /// Engine numbers are read four times a second, never once per frame. The
+    /// scene is read again only when its revision changed.
     private func startStatsTimer() {
-        statsTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, let session = self.session else { return }
-                self.stats = try? session.stats()
-            }
+        let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        statsTimer = timer
+    }
+
+    private func refresh() {
+        guard let session, let stats = try? session.stats() else { return }
+        diagnostics.stats = stats
+        if stats.sceneRevision != snapshot?.revision,
+            let json = try? session.sceneSnapshotJSON(), let fresh = try? SceneSnapshot.decode(json)
+        {
+            snapshot = fresh
+            if fresh.object(selection) == nil { selection = nil }
         }
     }
+}
+
+@MainActor
+final class DiagnosticsModel: ObservableObject {
+    @Published var stats: EngineStats?
 }
