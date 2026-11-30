@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS ARM64
+            os: macos-15
+          - name: Windows x64
+            os: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      # Installs the toolchain pinned in rust-toolchain.toml, with its components.
+      - name: Install toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --locked
+      - name: Player has no editor dependency
+        shell: bash
+        run: |
+          if cargo tree -p player --locked --edges normal | grep -E '(bevy_egui|egui|engine-editor)'; then
+            echo "player must not depend on the editor"; exit 1
+          fi
+      - name: Release build
+        run: cargo build --release --locked -p engine-editor -p player
+      - uses: actions/upload-artifact@v4
+        with:
+          name: d2o-${{ matrix.os }}
+          path: |
+            target/release/engine-editor
+            target/release/player
+            target/release/engine-editor.exe
+            target/release/player.exe
+          if-no-files-found: error

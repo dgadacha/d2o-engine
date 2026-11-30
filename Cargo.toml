@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = ["crates/engine-scripting", "crates/engine-runtime", "crates/engine-editor", "crates/player"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.97.1"
+
+[workspace.dependencies]
+# Feature list kept explicit: no 2D, no gamepad, no web backends at M0.
+bevy = { version = "=0.20.1", default-features = false, features = [
+    "default_app",
+    "std",
+    "bevy_winit",
+    "multi_threaded",
+    "3d_bevy_render",
+    "scene",
+] }
+bevy_egui = { version = "=0.43.1", default-features = false, features = ["render", "default_fonts"] }
+bevy_rapier3d = { version = "=0.37.0", default-features = false, features = ["dim3"] }
+rquickjs = { version = "=0.15.0", default-features = false, features = ["std"] }
+engine-scripting = { path = "crates/engine-scripting" }
+engine-runtime = { path = "crates/engine-runtime" }
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

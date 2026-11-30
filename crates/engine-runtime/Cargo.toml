@@ -1,0 +1,11 @@
+[package]
+name = "engine-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bevy = { workspace = true }
+bevy_rapier3d = { workspace = true }
+engine-scripting = { workspace = true }
