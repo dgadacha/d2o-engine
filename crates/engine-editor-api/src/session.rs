@@ -253,8 +253,18 @@ impl EditorSession {
     }
 
     pub fn push_input(&mut self, input: ViewportInput) {
-        if self.play.is_some() {
-            return; // the editor camera and tools rest while the game runs
+        if let Some(play) = &mut self.play {
+            // The editor camera and tools rest while the game runs. The
+            // game only learns where the pointer is, to aim with.
+            if let ViewportInput::PointerMoved { x, y } = input
+                && let Some(mut pointer) = play
+                    .app
+                    .world_mut()
+                    .get_resource_mut::<behaviors::PointerPosition>()
+            {
+                pointer.0 = Some(Vec2::new(x, y));
+            }
+            return;
         }
         self.app
             .world_mut()

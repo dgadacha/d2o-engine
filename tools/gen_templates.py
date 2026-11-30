@@ -132,6 +132,93 @@ def first_person():
     write(t, objects)
 
 
+def about_x(degrees):
+    half = math.radians(degrees) / 2
+    return [round(math.sin(half), 7), 0, 0, round(math.cos(half), 7)]
+
+
+def character(t, position, motor, aim_mode):
+    """A capsule moved by a Character Motor, with a nose to show where it faces."""
+    return [
+        obj(
+            t, "Player", position,
+            {
+                "Collider": {"shape": {"capsule": {"radius": 0.35, "height": 1.8}}},
+                "CharacterMotor": {**default_of("CharacterMotor"), **motor},
+                "PlayerInput": {},
+                "AimController": {**default_of("AimController"), "mode": aim_mode},
+            },
+        ),
+        obj(t, "Body", [0, 0, 0], {"MeshRenderer": {"mesh": {"primitive": "capsule"}, "color": PLAYER}}, parent="Player", scale=[1.4, 1.8, 1.4]),
+        # The front of the character: a capsule alone looks the same from every side.
+        obj(t, "Nose", [0, 0.5, -0.4], {"MeshRenderer": {"mesh": {"primitive": "cube"}, "color": ACCENT}}, parent="Player", scale=[0.25, 0.2, 0.35]),
+    ]
+
+
+def third_person():
+    t = "third-person"
+    jump_speed = round(math.sqrt(2 * 9.81 * 1.2), 3)  # 1.2 m high
+    start = [0, 0.95, 10]
+    objects = [
+        obj(t, "Sun", SUN["position"], {"DirectionalLight": {"color": [1, 1, 1], "illuminance": 10000, "shadows": True}}, rotation=SUN["rotation"]),
+        # 30 x 30 m with no walls: walking off the edge falls into the kill zone.
+        box(t, "Floor", [0, -0.1, 0], [30, 0.2, 30], FLOOR),
+        ramp(t, "Ramp", (2, 0), (8, 1.5), 3, ACCENT, 0),
+        box(t, "Platform", [10, 0.75, 0], [4, 1.5, 4], ACCENT),
+        box(t, "Small Platform", [10, 1.9, -5], [2, 0.2, 2], ACCENT),
+        box(t, "Step", [-5, 0.1, 5], [3, 0.2, 3], ACCENT),
+        box(t, "Low Wall", [-6, 0.4, -2], [5, 0.8, 0.5], WALL),
+        box(t, "Wall", [-2, 1.5, -8], [8, 3, 0.5], WALL),
+        box(t, "Pillar", [4, 1.5, -9], [1, 3, 1], WALL),
+        box(t, "Crate", [-9, 0.5, -6], [1, 1, 1], ACCENT),
+        kill_zone(t),
+        *character(t, start, {"speed": 4, "sprintSpeed": 7, "jumpSpeed": jump_speed}, "moveDirection"),
+        # Where the camera is in the editor; in the game it orbits the player.
+        obj(
+            t, "Camera", [start[0], start[1] + 1.6, start[2] + 3.9],
+            {
+                "Camera": {"fovY": round(math.radians(60), 6), "near": 0.1, "far": 500},
+                "ThirdPersonCamera": {**default_of("ThirdPersonCamera"), "target": oid(t, "Player")},
+            },
+            rotation=about_x(-15),
+        ),
+    ]
+    write(t, objects)
+
+
+def top_down():
+    t = "top-down"
+    start = [0, 0.95, 6]
+    objects = [
+        obj(t, "Sun", SUN["position"], {"DirectionalLight": {"color": [1, 1, 1], "illuminance": 10000, "shadows": True}}, rotation=SUN["rotation"]),
+        box(t, "Floor", [0, -0.1, 0], [24, 0.2, 24], FLOOR),
+        # Walls low enough for the camera to see over them.
+        box(t, "Wall North", [0, 0.6, -12.2], [24.8, 1.2, 0.4], WALL),
+        box(t, "Wall South", [0, 0.6, 12.2], [24.8, 1.2, 0.4], WALL),
+        box(t, "Wall West", [-12.2, 0.6, 0], [0.4, 1.2, 24], WALL),
+        box(t, "Wall East", [12.2, 0.6, 0], [0.4, 1.2, 24], WALL),
+        box(t, "Block", [-4, 0.75, -2], [3, 1.5, 3], ACCENT),
+        box(t, "Long Block", [5, 0.75, -5], [6, 1.5, 1], ACCENT),
+        box(t, "Pillar West", [-7, 1, 5], [1, 2, 1], WALL),
+        box(t, "Pillar East", [7, 1, 3], [1, 2, 1], WALL),
+        box(t, "Crate", [2, 0.5, 2], [1, 1, 1], ACCENT),
+        kill_zone(t),
+        # No jump seen from above: the jump speed is 0.
+        *character(t, start, {"speed": 5, "sprintSpeed": 5, "jumpSpeed": 0}, "cursorGround"),
+        obj(
+            t, "Camera", [start[0], start[1] + 12, round(start[2] + 12 / math.tan(math.radians(55)), 4)],
+            {
+                "Camera": {"fovY": round(math.radians(45), 6), "near": 0.1, "far": 500},
+                "TopDownCamera": {**default_of("TopDownCamera"), "target": oid(t, "Player")},
+            },
+            rotation=about_x(-55),
+        ),
+    ]
+    write(t, objects)
+
+
 if __name__ == "__main__":
     first_person()
+    third_person()
+    top_down()
     print("templates written")

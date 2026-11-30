@@ -36,8 +36,8 @@ Le projet est en cours de développement. Ce tableau dit ce qui fonctionne aujou
 | **Éditeur** | Scène, hiérarchie, inspecteur, gizmos, annuler et rétablir, sauvegarde, import de modèles `.glb` |
 | **Play** | Play, Pause et Stop dans le viewport ; la scène éditée n'est jamais touchée par le jeu |
 | **Export** | Application macOS autonome, signée pour ce Mac |
-| **Templates** | Empty 3D et First Person |
-| **À venir** | Third Person, Top Down, liaisons événement → action, prefabs, scripts TypeScript |
+| **Templates** | Empty 3D, First Person, Third Person et Top Down |
+| **À venir** | Liaisons événement → action, prefabs, scripts TypeScript |
 
 ## Démarrer
 
@@ -68,8 +68,8 @@ Un template est un projet ordinaire : il n'y a aucun code du moteur qui connaiss
 | --- | --- | --- |
 | Empty 3D | Disponible | Une caméra et une lumière |
 | First Person | Disponible | Un joueur en vue subjective dans une arène de test |
-| Third Person | À venir | Un personnage suivi par une caméra orbitale |
-| Top Down | À venir | Un personnage vu de dessus, qui vise le pointeur |
+| Third Person | Disponible | Un personnage suivi par une caméra orbitale |
+| Top Down | Disponible | Un personnage vu de dessus, qui vise le pointeur |
 | Platformer | Coming Soon | |
 | Isometric | Coming Soon | |
 
@@ -86,6 +86,9 @@ Des composants de gameplay génériques, ajoutés par **Add Component** et régl
 | [Character Motor](docs/behaviors/character-motor.md) | Déplacement d'un personnage : sol, pentes, marches, murs, saut |
 | [Player Input](docs/behaviors/player-input.md) | Clavier du joueur vers le Character Motor |
 | [First Person Camera](docs/behaviors/first-person-camera.md) | Caméra aux yeux d'une cible, tournée à la souris |
+| [Third Person Camera](docs/behaviors/third-person-camera.md) | Caméra en orbite derrière une cible, qui évite les murs |
+| [Top Down Camera](docs/behaviors/top-down-camera.md) | Caméra au-dessus d'une cible, sous un angle fixe |
+| [Aim Controller](docs/behaviors/aim-controller.md) | Tourne l'objet vers son déplacement, la caméra ou le pointeur |
 | [Kill Zone](docs/behaviors/kill-zone.md) | Volume qui renvoie un personnage à son point de réapparition, ou le tue |
 | [Checkpoint](docs/behaviors/checkpoint.md) | Point de réapparition, pris en y entrant |
 

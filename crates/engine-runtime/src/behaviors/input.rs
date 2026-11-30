@@ -94,7 +94,8 @@ fn capture_window_pointer(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     buttons: Option<Res<ButtonInput<MouseButton>>>,
     mut released_by_user: Local<bool>,
-    mut windows: Query<&mut CursorOptions, With<PrimaryWindow>>,
+    mut pointer: Option<ResMut<super::aim::PointerPosition>>,
+    mut windows: Query<(&mut CursorOptions, &Window), With<PrimaryWindow>>,
 ) {
     if keys.is_some_and(|keys| keys.just_pressed(KeyCode::Escape)) {
         *released_by_user = true;
@@ -106,7 +107,14 @@ fn capture_window_pointer(
     if capture.granted != granted {
         capture.granted = granted;
     }
-    for mut cursor in &mut windows {
+    for (mut cursor, window) in &mut windows {
+        // Where the free pointer is, for what aims with it.
+        if let Some(pointer) = &mut pointer {
+            let position = window.cursor_position().filter(|_| !granted);
+            if pointer.0 != position {
+                pointer.0 = position;
+            }
+        }
         let (mode, visible) = if granted {
             (CursorGrabMode::Locked, false)
         } else {

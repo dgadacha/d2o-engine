@@ -10,17 +10,18 @@ use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 use engine_core::components::ComponentData as _;
 use engine_core::components::{
-    BodyKind, CameraData, CharacterMotorData, CheckpointData, ColliderData, ColliderShape,
-    DirectionalLightData, FirstPersonCameraData, FirstPersonControllerData, HealthData,
-    KillZoneData, MeshRendererData, MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData,
-    TransformData,
+    AimControllerData, BodyKind, CameraData, CharacterMotorData, CheckpointData, ColliderData,
+    ColliderShape, DirectionalLightData, FirstPersonCameraData, FirstPersonControllerData,
+    HealthData, KillZoneData, MeshRendererData, MeshSource, PlayerInputData, PrimitiveShape,
+    RigidBodyData, ThirdPersonCameraData, TopDownCameraData, TransformData,
 };
 use engine_core::scene::describe;
 
 use crate::behaviors::motor::{MotorSettings, controller_bundle};
 use crate::behaviors::world::trigger_bundle;
 use crate::behaviors::{
-    CharacterMotor, Checkpoint, FirstPersonCamera, Health, KillZone, PlayerInput, RespawnPoint,
+    AimController, CharacterMotor, Checkpoint, FirstPersonCamera, Health, KillZone, PlayerInput,
+    RespawnPoint, ThirdPersonCamera, TopDownCamera,
 };
 use engine_core::{ProjectFile, SceneFile, Uuid, io};
 
@@ -337,6 +338,56 @@ pub fn spawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
             world
                 .entity_mut(entity)
                 .insert(FirstPersonCamera::new(&view, target, feet, yaw));
+        }
+        // The way an object faces at the start, as a turn around Y.
+        let yaw_of = |id: Option<engine_core::Uuid>| {
+            id.and_then(|id| scene.object(id))
+                .and_then(|target| target.component::<TransformData>())
+                .map_or(0.0, |transform| {
+                    Quat::from_array(transform.rotation)
+                        .normalize()
+                        .to_euler(EulerRot::YXZ)
+                        .0
+                })
+        };
+        if let Some(view) = object.enabled_component::<ThirdPersonCameraData>() {
+            // The height is measured from the feet of the target: half the
+            // height of its collider under its origin.
+            let feet = view
+                .target
+                .and_then(|id| scene.object(id))
+                .and_then(|target| target.component::<ColliderData>())
+                .map_or(0.0, |collider| half_height(collider.shape));
+            let target = view
+                .target
+                .and_then(|id| world.resource::<ObjectIndex>().get(id));
+            world.entity_mut(entity).insert(ThirdPersonCamera::new(
+                &view,
+                target,
+                feet,
+                yaw_of(view.target),
+            ));
+        }
+        if let Some(view) = object.enabled_component::<TopDownCameraData>() {
+            let target = view
+                .target
+                .and_then(|id| world.resource::<ObjectIndex>().get(id));
+            let mut camera = world.entity_mut(entity);
+            camera.insert(TopDownCamera::new(&view, target));
+            if view.orthographic {
+                // The view shows `height` meters from top to bottom.
+                camera.insert(Projection::Orthographic(OrthographicProjection {
+                    scaling_mode: bevy::camera::ScalingMode::FixedVertical {
+                        viewport_height: view.height,
+                    },
+                    ..OrthographicProjection::default_3d()
+                }));
+            }
+        }
+        if let Some(aim) = object.enabled_component::<AimControllerData>() {
+            world
+                .entity_mut(entity)
+                .insert(AimController::new(&aim, yaw_of(Some(object.id))));
         }
         if motor.is_none()
             && controller.is_none()

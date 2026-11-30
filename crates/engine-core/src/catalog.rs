@@ -8,10 +8,11 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::components::{
-    BodyKind, CameraData, CharacterMotorData, CheckpointData, ColliderData, ColliderShape,
-    ComponentData, DirectionalLightData, ENABLED_KEY, FirstPersonCameraData,
+    AimControllerData, BodyKind, CameraData, CharacterMotorData, CheckpointData, ColliderData,
+    ColliderShape, ComponentData, DirectionalLightData, ENABLED_KEY, FirstPersonCameraData,
     FirstPersonControllerData, HealthData, KillZoneData, MeshRendererData, MeshSource,
-    PlayerInputData, PrimitiveShape, RigidBodyData, TransformData, to_value,
+    PlayerInputData, PrimitiveShape, RigidBodyData, ThirdPersonCameraData, TopDownCameraData,
+    TransformData, to_value,
 };
 
 /// Bumped when the shape of the catalog changes.
@@ -709,6 +710,9 @@ fn build() -> Vec<ComponentInfo> {
             ],
         },
         first_person_controller(),
+        third_person_camera(),
+        top_down_camera(),
+        aim_controller(),
         ComponentInfo {
             id: "d2o.kill_zone",
             version: 1,
@@ -1040,6 +1044,148 @@ fn first_person_controller() -> ComponentInfo {
     }
 }
 
+/// What every camera behavior and the Aim Controller share.
+fn behavior(
+    id: &'static str,
+    name: &'static str,
+    title: &'static str,
+    category: &'static str,
+    description: &'static str,
+    default: Value,
+) -> ComponentInfo {
+    ComponentInfo {
+        id,
+        version: 1,
+        name,
+        title,
+        category,
+        description,
+        default,
+        requires: vec![],
+        conflicts: vec![],
+        removable: true,
+        behavior: true,
+        synonyms: vec![],
+        fields: vec![],
+        live: vec![],
+        events: vec![],
+        actions: vec![],
+        readouts: vec![],
+        presets: None,
+    }
+}
+
+fn per_second() -> FieldKind {
+    FieldKind::Number {
+        unit: "/s",
+        min: Some(0.001),
+    }
+}
+
+fn third_person_camera() -> ComponentInfo {
+    ComponentInfo {
+        requires: vec![CameraData::NAME],
+        conflicts: vec![FirstPersonCameraData::NAME, TopDownCameraData::NAME],
+        synonyms: vec!["tps", "orbit", "follow", "look", "view"],
+        fields: vec![
+            field(&["target"], "Target", FieldKind::Object { required: true })
+                .help("The object the camera follows, usually the player."),
+            field(&["distance"], "Distance", length(Some(0.001)))
+                .help("How far behind the point it looks at."),
+            field(&["height"], "Height", FieldKind::Number { unit: "m", min: None })
+                .help("Height of the point it looks at above the feet of the target."),
+            field(&["damping"], "Damping", per_second())
+                .help("How fast the camera catches up with the target. Higher is tighter."),
+            field(&["collisionRadius"], "Collision Radius", length(Some(0.001)))
+                .help("Room the camera keeps around itself: it comes closer rather than go through a wall."),
+            field(
+                &["sensitivity"],
+                "Sensitivity",
+                FieldKind::Number {
+                    unit: "",
+                    min: Some(0.001),
+                },
+            ),
+            field(&["lookUpLimit"], "Look Up Limit", angle_from_zero())
+                .help("How far the view can look up from under the target."),
+            field(&["lookDownLimit"], "Look Down Limit", angle_from_zero())
+                .help("How far the view can look down from above the target."),
+        ],
+        ..behavior(
+            "d2o.third_person_camera",
+            ThirdPersonCameraData::NAME,
+            "Third Person Camera",
+            "Camera",
+            "Orbits a target from behind, turned with the mouse. It comes closer rather than go through a wall.",
+            to_value(&ThirdPersonCameraData::default()),
+        )
+    }
+}
+
+fn top_down_camera() -> ComponentInfo {
+    ComponentInfo {
+        requires: vec![CameraData::NAME],
+        conflicts: vec![FirstPersonCameraData::NAME, ThirdPersonCameraData::NAME],
+        synonyms: vec!["top-down", "overhead", "isometric", "follow", "view"],
+        fields: vec![
+            field(&["target"], "Target", FieldKind::Object { required: true })
+                .help("The object the camera follows, usually the player."),
+            field(&["height"], "Height", length(Some(0.001)))
+                .help("Height of the camera above the target. An orthographic view shows this many meters from top to bottom."),
+            field(&["tilt"], "Tilt", FieldKind::Angle { min: Some(10.0) })
+                .help("Angle of the view under the horizon. 90° looks straight down."),
+            field(&["orthographic"], "Orthographic", FieldKind::Bool)
+                .help("No perspective: far things are as big as near ones."),
+            field(&["damping"], "Damping", per_second())
+                .help("How fast the camera catches up with the target. Higher is tighter."),
+        ],
+        ..behavior(
+            "d2o.top_down_camera",
+            TopDownCameraData::NAME,
+            "Top Down Camera",
+            "Camera",
+            "Looks down at a target from a fixed angle and follows it. The pointer stays free, to aim with.",
+            to_value(&TopDownCameraData::default()),
+        )
+    }
+}
+
+fn aim_controller() -> ComponentInfo {
+    ComponentInfo {
+        conflicts: vec![FirstPersonControllerData::NAME],
+        synonyms: vec!["aim", "turn", "face", "rotate", "look at", "cursor"],
+        live: vec![LiveInfo {
+            key: "facing",
+            label: "Facing",
+            unit: "°",
+        }],
+        fields: vec![
+            field(
+                &["mode"],
+                "Mode",
+                FieldKind::Choice {
+                    options: vec![
+                        choice("moveDirection", "Move Direction"),
+                        choice("cameraForward", "Camera Forward"),
+                        choice("cursorGround", "Cursor on Ground"),
+                    ],
+                },
+            )
+            .help("Move Direction faces where the object goes. Camera Forward faces where the camera looks. Cursor on Ground faces the point of the ground under the pointer."),
+            field(&["turnSpeed"], "Turn Speed", FieldKind::Angle { min: None })
+                .help("Fastest turn, per second."),
+        ],
+        ..behavior(
+            "d2o.aim_controller",
+            AimControllerData::NAME,
+            "Aim Controller",
+            "Movement",
+            "Turns the object around the vertical toward where it aims: where it moves, where the camera looks, or the pointer.",
+            to_value(&AimControllerData::default()),
+        )
+    }
+}
+
 fn speed() -> FieldKind {
     FieldKind::Number {
         unit: "m/s",
@@ -1132,6 +1278,9 @@ pub fn normalized(name: &str, value: &Value) -> Value {
         PlayerInputData::NAME => through::<PlayerInputData>(value),
         FirstPersonCameraData::NAME => through::<FirstPersonCameraData>(value),
         FirstPersonControllerData::NAME => through::<FirstPersonControllerData>(value),
+        ThirdPersonCameraData::NAME => through::<ThirdPersonCameraData>(value),
+        TopDownCameraData::NAME => through::<TopDownCameraData>(value),
+        AimControllerData::NAME => through::<AimControllerData>(value),
         KillZoneData::NAME => through::<KillZoneData>(value),
         CheckpointData::NAME => through::<CheckpointData>(value),
         TransformData::NAME => through::<TransformData>(value),

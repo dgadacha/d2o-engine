@@ -34,10 +34,14 @@ impl Plugin for RuntimePlugin {
         app.add_plugins((
             SimulationPlugin,
             BehaviorsPlugin,
-            // This world owns its window: it captures the pointer itself.
-            behaviors::input::WindowPointerPlugin,
             ScenePlugin::from_disk(self.options.project_root.clone()),
         ));
+        if self.options.smoke.is_none() {
+            // This world owns its window: it captures the pointer itself.
+            // Not during a self-check: nobody plays it, and the mouse of
+            // whoever is at the machine must neither be taken nor turn the view.
+            app.add_plugins(behaviors::input::WindowPointerPlugin);
+        }
         if let Some(smoke) = &self.options.smoke {
             app.add_plugins(SmokePlugin {
                 options: smoke.clone(),

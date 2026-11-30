@@ -4,12 +4,16 @@
 //! properties, events, actions) and lives here as plain ECS data. Nothing
 //! in this module knows a game or a template.
 
+pub mod aim;
+pub mod cameras;
 pub mod first_person;
 pub mod health;
 pub mod input;
 pub mod motor;
 pub mod world;
 
+#[cfg(test)]
+mod camera_tests;
 #[cfg(test)]
 mod controller_tests;
 #[cfg(test)]
@@ -19,6 +23,8 @@ use bevy::prelude::*;
 use serde_json::{Map, Value, json};
 
 use crate::scene::ObjectId;
+pub use aim::{AimController, PointerPosition};
+pub use cameras::{ThirdPersonCamera, TopDownCamera};
 pub use first_person::FirstPersonCamera;
 pub use health::{DamageApplied, DamageRequest, Died, HealRequest, Healed, Health, ReviveRequest};
 pub use input::{ActionMap, LookInput, MoveIntent, PlayerInput, PointerCapture};
@@ -38,8 +44,11 @@ impl Plugin for BehaviorsPlugin {
             input::InputPlugin,
             motor::MotorPlugin,
             first_person::FirstPersonPlugin,
+            cameras::CamerasPlugin,
+            aim::AimPlugin,
             world::WorldPlugin,
-        ));
+        ))
+        .add_systems(Update, cameras::want_pointer);
     }
 }
 
@@ -55,8 +64,9 @@ pub fn live_values(world: &mut World) -> Value {
         &Transform,
         Option<&Health>,
         Option<&CharacterMotor>,
+        Option<&AimController>,
     )>();
-    for (id, transform, health, motor) in query.iter(world) {
+    for (id, transform, health, motor, aim) in query.iter(world) {
         let mut components = Map::new();
         components.insert(
             "Transform".into(),
@@ -79,7 +89,16 @@ pub fn live_values(world: &mut World) -> Value {
                 }),
             );
         }
+        if let Some(aim) = world_aim(aim) {
+            components.insert("AimController".into(), aim);
+        }
         objects.insert(id.0.to_string(), Value::Object(components));
     }
     Value::Object(objects)
+}
+
+/// Where an Aim Controller faces, in degrees around the vertical: 0 faces
+/// -Z, 90 faces -X, -90 faces +X.
+fn world_aim(aim: Option<&AimController>) -> Option<Value> {
+    aim.map(|aim| json!({"facing": (aim.yaw().to_degrees() * 10.0).round() / 10.0}))
 }

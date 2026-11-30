@@ -413,6 +413,147 @@ impl ComponentData for FirstPersonCameraData {
     }
 }
 
+/// A camera that orbits a target from behind, turned with the mouse, and
+/// comes closer rather than go through a wall.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ThirdPersonCameraData {
+    /// The object the camera follows, usually the player.
+    pub target: Option<uuid::Uuid>,
+    /// How far behind the point it looks at, in meters.
+    pub distance: f32,
+    /// Height of the point it looks at above the feet of the target, in meters.
+    pub height: f32,
+    /// How fast the camera catches up with the target, per second.
+    pub damping: f32,
+    /// Room the camera keeps around itself against walls, in meters.
+    pub collision_radius: f32,
+    /// Multiplies how far the view turns for a given mouse movement.
+    pub sensitivity: f32,
+    /// How far the view can look up from under the target, in radians.
+    pub look_up_limit: f32,
+    /// How far the view can look down from above the target, in radians.
+    pub look_down_limit: f32,
+}
+
+impl Default for ThirdPersonCameraData {
+    fn default() -> Self {
+        Self {
+            target: None,
+            distance: 4.0,
+            height: 1.5,
+            damping: 12.0,
+            collision_radius: 0.2,
+            sensitivity: 1.0,
+            look_up_limit: 30.0_f32.to_radians(),
+            look_down_limit: 70.0_f32.to_radians(),
+        }
+    }
+}
+
+impl ComponentData for ThirdPersonCameraData {
+    const NAME: &'static str = "ThirdPersonCamera";
+
+    fn validate(&self) -> Result<(), String> {
+        positive("distance", self.distance)?;
+        positive("damping", self.damping)?;
+        positive("collisionRadius", self.collision_radius)?;
+        positive("sensitivity", self.sensitivity)?;
+        finite("height", &[self.height])?;
+        for (label, value) in [
+            ("lookUpLimit", self.look_up_limit),
+            ("lookDownLimit", self.look_down_limit),
+        ] {
+            if !(value.is_finite() && (0.0..=1.55).contains(&value)) {
+                return Err(format!("{label} must be between 0 and 89 degrees"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A camera above a target, looking down at a fixed angle and following it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TopDownCameraData {
+    /// The object the camera follows, usually the player.
+    pub target: Option<uuid::Uuid>,
+    /// Height of the camera above the target, in meters. An orthographic
+    /// view shows this many meters from top to bottom.
+    pub height: f32,
+    /// Angle of the view under the horizon, in radians. 90° looks straight down.
+    pub tilt: f32,
+    /// No perspective: far things are as big as near ones.
+    pub orthographic: bool,
+    /// How fast the camera catches up with the target, per second.
+    pub damping: f32,
+}
+
+impl Default for TopDownCameraData {
+    fn default() -> Self {
+        Self {
+            target: None,
+            height: 12.0,
+            tilt: 55.0_f32.to_radians(),
+            orthographic: false,
+            damping: 10.0,
+        }
+    }
+}
+
+impl ComponentData for TopDownCameraData {
+    const NAME: &'static str = "TopDownCamera";
+
+    fn validate(&self) -> Result<(), String> {
+        positive("height", self.height)?;
+        positive("damping", self.damping)?;
+        let (low, high) = (10.0_f32.to_radians(), 90.0_f32.to_radians() + 1e-4);
+        if !(self.tilt.is_finite() && (low..=high).contains(&self.tilt)) {
+            return Err("tilt must be between 10 and 90 degrees".into());
+        }
+        Ok(())
+    }
+}
+
+/// Where an Aim Controller turns its object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AimMode {
+    /// The way the object is asked to move. It keeps facing there when it stops.
+    #[default]
+    MoveDirection,
+    /// The way the active camera looks, flat on the ground.
+    CameraForward,
+    /// The point of the ground under the pointer.
+    CursorGround,
+}
+
+/// Turns an object around the vertical toward where it aims.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AimControllerData {
+    pub mode: AimMode,
+    /// Fastest turn, in radians per second.
+    pub turn_speed: f32,
+}
+
+impl Default for AimControllerData {
+    fn default() -> Self {
+        Self {
+            mode: AimMode::default(),
+            turn_speed: 720.0_f32.to_radians(),
+        }
+    }
+}
+
+impl ComponentData for AimControllerData {
+    const NAME: &'static str = "AimController";
+
+    fn validate(&self) -> Result<(), String> {
+        positive("turnSpeed", self.turn_speed)
+    }
+}
+
 /// What a Kill Zone does to a character that enters it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -466,6 +607,9 @@ pub fn validate_component(name: &str, value: &serde_json::Value) -> Result<(), S
         PlayerInputData::NAME => check::<PlayerInputData>(value),
         FirstPersonCameraData::NAME => check::<FirstPersonCameraData>(value),
         FirstPersonControllerData::NAME => check::<FirstPersonControllerData>(value),
+        ThirdPersonCameraData::NAME => check::<ThirdPersonCameraData>(value),
+        TopDownCameraData::NAME => check::<TopDownCameraData>(value),
+        AimControllerData::NAME => check::<AimControllerData>(value),
         KillZoneData::NAME => check::<KillZoneData>(value),
         CheckpointData::NAME => check::<CheckpointData>(value),
         TransformData::NAME => check::<TransformData>(value),

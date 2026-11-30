@@ -42,7 +42,7 @@ pub(super) fn solid(n: u128, name: &str, position: [f32; 3], size: [f32; 3]) -> 
 }
 
 /// A wide floor with its top at y = 0, a player standing on it, and whatever else is given.
-fn world(frame_hz: f64, motor: &str, extra: &[String]) -> App {
+pub(super) fn world(frame_hz: f64, motor: &str, extra: &[String]) -> App {
     let mut objects = vec![
         solid(10, "Floor", [0.0, -0.5, 0.0], [200.0, 1.0, 200.0]),
         object(
@@ -112,7 +112,7 @@ pub(super) fn motor(app: &App) -> CharacterMotor {
         .clone()
 }
 
-const DEFAULTS: &str = "{}";
+pub(super) const DEFAULTS: &str = "{}";
 
 #[test]
 fn stands_on_the_floor() {

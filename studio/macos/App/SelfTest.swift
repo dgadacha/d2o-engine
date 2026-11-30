@@ -285,6 +285,7 @@ final class SelfTest {
         await editingChecks(original: project)
         await playChecks(original: project)
         await firstPersonChecks(original: project)
+        await followCameraChecks(original: project)
 
         guard let liveView = model.viewport, let liveWindow = liveView.window else { return }
 
@@ -1304,6 +1305,177 @@ final class SelfTest {
                 characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)
         else { return }
         NSApp.sendEvent(event)
+    }
+
+    /// Creates a project from the Third Person template, then from the Top
+    /// Down one, and plays each with real key and mouse events.
+    private func followCameraChecks(original: URL) async {
+        let commands = controller.commands
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("d2o-follow-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer {
+            model.viewport?.releasePointer()
+            if model.edit.isPlaying { model.stop() }
+            controller.unsavedAnswerWithoutDialog = .discard
+            controller.openProject(at: original)
+            try? FileManager.default.removeItem(at: scratch)
+        }
+        for (templateID, name, cameraComponent) in [
+            ("third-person", "TP Test", "ThirdPersonCamera"), ("top-down", "TD Test", "TopDownCamera"),
+        ] {
+            let title = templateID == "third-person" ? "Third Person" : "Top Down"
+            guard let template = controller.templates.available.first(where: { $0.id == templateID }) else {
+                check("the \(title) template is available", false, "\(controller.templates.available.map(\.id))")
+                continue
+            }
+            controller.unsavedAnswerWithoutDialog = .discard
+            do {
+                try controller.createProject(name: name, in: scratch, template: template)
+            } catch {
+                check("a \(title) project is created", false, "\(error)")
+                continue
+            }
+            guard await waitUntil(5, { model.viewport?.isAttached == true && model.projectName == name }),
+                let view = model.viewport, let window = view.window,
+                let player = model.snapshot?.scene.objects.first(where: { $0.components["PlayerInput"] != nil }),
+                let camera = model.snapshot?.scene.objects.first(where: { $0.components[cameraComponent] != nil })
+            else {
+                check("a \(title) project is created", false, controller.lastReportedError ?? "")
+                continue
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            await pause(0.5)
+            check(
+                "a \(title) project opens with its player selected", model.selection == [player.id],
+                "\(model.snapshot?.scene.objects.count ?? 0) objects, selected “\(model.primaryObject?.name ?? "none")”")
+            savePicture(of: window, named: "studio-\(templateID)-inspector.png")
+
+            func place(_ id: UUID) -> SIMD3<Double> {
+                SIMD3(
+                    liveNumber(id, "Transform", ["position", "0"]) ?? .nan,
+                    liveNumber(id, "Transform", ["position", "1"]) ?? .nan,
+                    liveNumber(id, "Transform", ["position", "2"]) ?? .nan)
+            }
+            func speed() -> Double { liveNumber(player.id, "CharacterMotor", ["speed"]) ?? -1 }
+            func facing() -> Double { liveNumber(player.id, "AimController", ["facing"]) ?? .nan }
+            func settle(_ seconds: Double) async {
+                await pause(seconds)
+                if let session = model.session { model.live.read(from: session) }
+            }
+            func length(_ v: SIMD3<Double>) -> Double { (v * v).sum().squareRoot() }
+
+            commands.perform("run.play")
+            guard await waitUntil(3, { model.edit.play == .playing }) else {
+                check("the \(title) project plays", false, controller.lastReportedError ?? "")
+                continue
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            window.makeFirstResponder(view)
+            _ = await waitUntil(2) { NSApp.isActive && window.isKeyWindow }
+            await settle(0.8)
+            let start = place(player.id)
+
+            if templateID == "third-person" {
+                let pivot = start + SIMD3(0, 0.6, 0)  // 1.5 m above the feet, 0.9 m under the origin
+                let eye = place(camera.id)
+                check(
+                    "Third Person: the camera sits 4 m behind the player and the game asks for the pointer",
+                    abs(length(eye - pivot) - 4) < 0.1 && eye.z > pivot.z + 3 && model.edit.wantsPointer,
+                    String(format: "%.2f m, wants pointer: %@", length(eye - pivot), "\(model.edit.wantsPointer)"))
+
+                gameKey(13, down: true, in: window)
+                await settle(0.8)
+                let walking = speed()
+                gameKey(13, down: false, in: window)
+                await settle(0.4)
+                let walked = place(player.id)
+                check(
+                    "Third Person: W walks away from the camera at 4 m/s", abs(walking - 4) < 0.2 && walked.z < start.z - 2,
+                    String(format: "%.2f m/s, z %.2f -> %.2f", walking, start.z, walked.z))
+
+                // D: to the right of the screen, and the character turns to face it.
+                gameKey(2, down: true, in: window)
+                await settle(0.8)
+                gameKey(2, down: false, in: window)
+                await settle(0.4)
+                let side = place(player.id)
+                check(
+                    "Third Person: D goes right and the character faces where it goes",
+                    side.x > walked.x + 2 && abs(facing() + 90) < 2,
+                    String(format: "x %.2f -> %.2f, facing %.1f°", walked.x, side.x, facing()))
+
+                // A click takes the pointer; a quarter turn of the mouse orbits the camera.
+                if let down = mouseEvent(.leftMouseDown, view, x: view.bounds.midX, y: view.bounds.midY) {
+                    view.mouseDown(with: down)
+                }
+                await pause(0.2)
+                let captured = view.isPointerCaptured
+                if let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: .zero, mouseButton: .left) {
+                    move.setIntegerValueField(.mouseEventDeltaX, value: 628)
+                    move.setIntegerValueField(.mouseEventDeltaY, value: 0)
+                    if let event = NSEvent(cgEvent: move) { view.mouseMoved(with: event) }
+                }
+                await settle(0.5)
+                let orbit = place(camera.id) - (place(player.id) + SIMD3(0, 0.6, 0))
+                check(
+                    "Third Person: a click captures the pointer and the mouse orbits the camera around the player",
+                    captured && orbit.x < -3 && abs(length(orbit) - 4) < 0.15,
+                    String(format: "captured: %@, camera at x %+.2f z %+.2f from the player", "\(captured)", orbit.x, orbit.z))
+                gameKey(53, down: true, in: window)
+                await settle(0.3)
+            } else {
+                let eye = place(camera.id) - start
+                check(
+                    "Top Down: the camera is 12 m above the player and the pointer stays free",
+                    abs(eye.y - 12) < 0.1 && eye.z > 7 && abs(eye.x) < 0.1 && !model.edit.wantsPointer,
+                    String(format: "camera %+.2f %+.2f %+.2f from the player, wants pointer: %@", eye.x, eye.y, eye.z, "\(model.edit.wantsPointer)"))
+                if let down = mouseEvent(.leftMouseDown, view, x: view.bounds.midX, y: view.bounds.midY) {
+                    view.mouseDown(with: down)
+                }
+                await pause(0.2)
+                check("Top Down: a click does not take the pointer", !view.isPointerCaptured)
+
+                // The pointer to the right of the player, then above it on the screen.
+                var readings: [Double] = []
+                for (dx, dy) in [(220.0, 0.0), (0.0, -200.0), (-220.0, 0.0)] {
+                    if let move = mouseEvent(.mouseMoved, view, x: view.bounds.midX + dx, y: view.bounds.midY + dy) {
+                        view.mouseMoved(with: move)
+                    }
+                    await settle(0.5)
+                    readings.append(facing())
+                }
+                // The camera looks at the player's center from an angle, so the middle of the
+                // screen is not exactly the player: sideways is within a few degrees of 90.
+                check(
+                    "Top Down: the character faces the point of the ground under the pointer",
+                    abs(readings[0] + 90) < 12 && abs(readings[1]) < 5 && abs(readings[2] - 90) < 12,
+                    String(format: "right %.1f°, up %.1f°, left %.1f°", readings[0], readings[1], readings[2]))
+
+                gameKey(13, down: true, in: window)
+                gameKey(2, down: true, in: window)
+                await settle(0.8)
+                let walking = speed()
+                let aimed = facing()
+                gameKey(13, down: false, in: window)
+                gameKey(2, down: false, in: window)
+                await settle(0.8)
+                let walked = place(player.id)
+                let follow = place(camera.id) - walked
+                check(
+                    "Top Down: W and D go up and right at 5 m/s, no faster on a diagonal, and the camera follows",
+                    abs(walking - 5) < 0.25 && walked.x > start.x + 1.5 && walked.z < start.z - 1.5
+                        && length(follow - eye) < 0.1,
+                    String(format: "%.2f m/s, moved %+.2f %+.2f, camera offset off by %.2f m", walking, walked.x - start.x, walked.z - start.z, length(follow - eye)))
+                check(
+                    "Top Down: moving does not turn the character away from the pointer", !aimed.isNaN && abs(aimed - 90) < 40,
+                    String(format: "facing %.1f° while moving", aimed))
+            }
+            commands.perform("run.stop")
+            _ = await waitUntil(3) { model.edit.play == .stopped }
+            check("\(title): Stop leaves the pointer free", !view.isPointerCaptured)
+        }
     }
 
     /// Creates a project from the First Person template and plays it with

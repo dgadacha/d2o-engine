@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 use engine_core::components::{FirstPersonCameraData, FirstPersonControllerData};
 
-use super::input::{LookInput, PointerCapture};
+use super::input::LookInput;
 use super::motor::CharacterMotor;
 
 /// Radians turned per point of mouse movement at sensitivity 1.
@@ -222,7 +222,6 @@ impl Plugin for FirstPersonPlugin {
 fn follow_first_person(
     time: Res<Time>,
     look: Res<LookInput>,
-    mut capture: ResMut<PointerCapture>,
     mut cameras: Query<
         (
             &mut FirstPersonCamera,
@@ -235,12 +234,10 @@ fn follow_first_person(
     mut targets: Query<(&mut Transform, &CharacterMotor)>,
     plain_targets: Query<&GlobalTransform, Without<CharacterMotor>>,
 ) {
-    let mut wanted = false;
     for (mut view, mut transform, camera, projection) in &mut cameras {
         if !camera.is_active {
             continue;
         }
-        wanted = true;
         view.turn(look.0);
         let Some(target) = view.target else {
             transform.rotation = Quat::from_euler(EulerRot::YXZ, view.yaw, view.pitch, 0.0);
@@ -265,9 +262,6 @@ fn follow_first_person(
             transform.translation = place.translation() + Vec3::Y * view.eye_offset;
         }
         transform.rotation = Quat::from_euler(EulerRot::YXZ, view.yaw, view.pitch, view.roll());
-    }
-    if capture.wanted != wanted {
-        capture.wanted = wanted;
     }
 }
 
