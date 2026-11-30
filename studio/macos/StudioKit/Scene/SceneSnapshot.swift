@@ -212,6 +212,13 @@ public struct SceneSnapshot: Decodable, Equatable, Sendable {
     public let redoLabel: String?
     public let project: Project
     public let scene: Scene
+    /// Links that will not run as written. Absent from older engines.
+    public let bindingProblems: [BindingProblem]?
+
+    /// What is wrong with a link of an object, if anything.
+    public func bindingProblem(of object: UUID, at index: Int) -> String? {
+        bindingProblems?.first { $0.object == object && $0.index == index }?.message
+    }
 
     public static func decode(_ json: String) throws -> SceneSnapshot {
         try JSONDecoder().decode(SceneSnapshot.self, from: Data(json.utf8))

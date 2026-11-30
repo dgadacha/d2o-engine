@@ -286,6 +286,7 @@ final class SelfTest {
         await playChecks(original: project)
         await firstPersonChecks(original: project)
         await followCameraChecks(original: project)
+        await linkChecks(original: project)
 
         guard let liveView = model.viewport, let liveWindow = liveView.window else { return }
 
@@ -1305,6 +1306,102 @@ final class SelfTest {
                 characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)
         else { return }
         NSApp.sendEvent(event)
+    }
+
+    /// Links an event to an action in an empty project and plays it: when
+    /// the timer of one object is done, the score of another goes up. No key
+    /// is needed, so this holds even when Studio is not in front.
+    private func linkChecks(original: URL) async {
+        let commands = controller.commands
+        guard let template = controller.templates.available.first(where: { $0.id == "empty-3d" }),
+            let container = model.catalog.bindingsComponent
+        else {
+            check("links can be tested", false, "no Empty 3D template, or a catalog without links")
+            return
+        }
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("d2o-links-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer {
+            if model.edit.isPlaying { model.stop() }
+            controller.unsavedAnswerWithoutDialog = .discard
+            controller.openProject(at: original)
+            try? FileManager.default.removeItem(at: scratch)
+        }
+        controller.unsavedAnswerWithoutDialog = .discard
+        do {
+            try controller.createProject(name: "Links Test", in: scratch, template: template)
+        } catch {
+            check("a project for the links is created", false, "\(error)")
+            return
+        }
+        guard await waitUntil(5, { model.viewport?.isAttached == true && model.projectName == "Links Test" }),
+            let window = model.viewport?.window, let objects = model.snapshot?.scene.objects, objects.count >= 2
+        else {
+            check("a project for the links is created", false, controller.lastReportedError ?? "")
+            return
+        }
+        let (clock, game) = (objects[0], objects[1])
+        model.addComponent("Timer", on: [clock.id])
+        model.setProperty(component: "Timer", path: ["duration"], value: .number(1), label: "Change Duration", on: [clock.id])
+        model.addComponent("Score", on: [game.id])
+        await pause(0.2)
+        guard let target = model.snapshot?.object(game.id), let timer = model.catalog.component("Timer"),
+            let add = model.catalog.actions(of: target).first(where: { $0.action.id == "add" })
+        else {
+            check("the inspector offers the actions of the target", false, "Score.add is not offered")
+            return
+        }
+        check(
+            "the inspector offers the actions of the target",
+            model.catalog.actions(of: target).map(\.action.id) == ["add", "reset"])
+        model.perform(
+            "Link On Finished",
+            [.addBinding(clock.id, .new(from: timer.name, event: "finished", to: game.id, component: add.component, action: add.action))])
+        model.setProperty(
+            component: container, path: ["links", "0", "parameters", "amount"], value: .number(5), label: "Change Amount",
+            on: [clock.id])
+        model.select(ordered: [clock.id])
+        await pause(0.4)
+        let links = model.snapshot?.object(clock.id)?.bindings(in: container) ?? []
+        check(
+            "a link is stored on the object that announces the event, with its amount, and has nothing wrong",
+            links.count == 1 && links[0].binding.parameters["amount"] == .number(5)
+                && model.snapshot?.bindingProblems == [],
+            links.first.map { model.catalog.describe($0.binding, in: model.snapshot) } ?? "no link")
+        savePicture(of: window, named: "studio-links-inspector.png")
+
+        commands.perform("run.play")
+        guard await waitUntil(3, { model.edit.play == .playing }) else {
+            check("the linked project plays", false, controller.lastReportedError ?? "")
+            return
+        }
+        func score() -> Double? {
+            if let session = model.session { model.live.read(from: session) }
+            return liveNumber(game.id, "Score", ["value"])
+        }
+        await pause(0.4)
+        let early = score()
+        _ = await waitUntil(4) { score() == 5 }
+        await pause(1.0)
+        check(
+            "in the game the timer finishes after its second and its link adds 5 to the score, once",
+            early == 0 && score() == 5, "score \(early ?? -1) at 0.4 s, then \(score() ?? -1)")
+        commands.perform("run.stop")
+        _ = await waitUntil(3) { model.edit.play == .stopped }
+
+        // The target deleted: the link stays, says so, and Play still starts.
+        model.perform("Delete", [.deleteObjects([game.id])])
+        await pause(0.3)
+        let problem = model.snapshot?.bindingProblem(of: clock.id, at: 0) ?? ""
+        commands.perform("run.play")
+        let stillPlays = await waitUntil(3) { model.edit.play == .playing }
+        check(
+            "a link whose target was deleted is kept, says why it will not run, and does not stop Play",
+            model.snapshot?.object(clock.id)?.bindings(in: container).count == 1 && problem.contains("was deleted") && stillPlays,
+            problem)
+        savePicture(of: window, named: "studio-links-broken.png")
+        commands.perform("run.stop")
+        _ = await waitUntil(3) { model.edit.play == .stopped }
     }
 
     /// Creates a project from the Third Person template, then from the Top

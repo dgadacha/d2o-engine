@@ -8,15 +8,15 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::components::{
-    AimControllerData, BodyKind, CameraData, CharacterMotorData, CheckpointData, ColliderData,
-    ColliderShape, ComponentData, DirectionalLightData, ENABLED_KEY, FirstPersonCameraData,
-    FirstPersonControllerData, HealthData, KillZoneData, MeshRendererData, MeshSource,
-    PlayerInputData, PrimitiveShape, RigidBodyData, ThirdPersonCameraData, TopDownCameraData,
-    TransformData, to_value,
+    AimControllerData, BindingsData, BodyKind, CameraData, CharacterMotorData, CheckpointData,
+    CollectibleData, ColliderData, ColliderShape, ComponentData, DirectionalLightData, ENABLED_KEY,
+    FirstPersonCameraData, FirstPersonControllerData, HealthData, KillZoneData, MeshRendererData,
+    MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData, ScoreData, ThirdPersonCameraData,
+    TimerData, TopDownCameraData, TransformData, to_value,
 };
 
 /// Bumped when the shape of the catalog changes.
-pub const CATALOG_VERSION: u32 = 5;
+pub const CATALOG_VERSION: u32 = 6;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -129,6 +129,9 @@ pub struct SignalInfo {
     pub label: &'static str,
     pub description: &'static str,
     pub parameters: Vec<ParameterInfo>,
+    /// For an action: the events of the same behavior it can make it
+    /// announce. Used to find loops of links. Empty for an event.
+    pub causes: Vec<&'static str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -529,18 +532,21 @@ fn build() -> Vec<ComponentInfo> {
                     label: "On Damaged",
                     description: "Health went down.",
                     parameters: vec![amount()],
+                    causes: vec![],
                 },
                 SignalInfo {
                     id: "healed",
                     label: "On Healed",
                     description: "Health went up.",
                     parameters: vec![amount()],
+                    causes: vec![],
                 },
                 SignalInfo {
                     id: "died",
                     label: "On Died",
                     description: "Health reached zero. Sent once per life.",
                     parameters: vec![],
+                    causes: vec![],
                 },
             ],
             actions: vec![
@@ -549,24 +555,28 @@ fn build() -> Vec<ComponentInfo> {
                     label: "Damage",
                     description: "Removes health, unless the object is invulnerable.",
                     parameters: vec![amount()],
+                    causes: vec!["damaged", "died"],
                 },
                 SignalInfo {
                     id: "heal",
                     label: "Heal",
                     description: "Adds health, up to the maximum.",
                     parameters: vec![amount()],
+                    causes: vec!["healed"],
                 },
                 SignalInfo {
                     id: "kill",
                     label: "Kill",
                     description: "Sets health to zero.",
                     parameters: vec![],
+                    causes: vec!["damaged", "died"],
                 },
                 SignalInfo {
                     id: "revive",
                     label: "Revive",
                     description: "Gives back the initial health and starts a new life.",
                     parameters: vec![],
+                    causes: vec![],
                 },
             ],
             fields: vec![
@@ -713,6 +723,9 @@ fn build() -> Vec<ComponentInfo> {
         third_person_camera(),
         top_down_camera(),
         aim_controller(),
+        score(),
+        collectible(),
+        timer(),
         ComponentInfo {
             id: "d2o.kill_zone",
             version: 1,
@@ -738,6 +751,7 @@ fn build() -> Vec<ComponentInfo> {
                 label: "On Entered",
                 description: "A character entered the zone.",
                 parameters: vec![],
+                causes: vec![],
             }],
             actions: vec![],
             fields: vec![field(
@@ -773,6 +787,7 @@ fn build() -> Vec<ComponentInfo> {
                 label: "On Reached",
                 description: "A character made this its respawn point.",
                 parameters: vec![],
+                causes: vec![],
             }],
             actions: vec![],
             fields: vec![],
@@ -1186,6 +1201,159 @@ fn aim_controller() -> ComponentInfo {
     }
 }
 
+fn signal(id: &'static str, label: &'static str, description: &'static str) -> SignalInfo {
+    SignalInfo {
+        id,
+        label,
+        description,
+        parameters: vec![],
+        causes: vec![],
+    }
+}
+
+fn score() -> ComponentInfo {
+    ComponentInfo {
+        synonyms: vec!["points", "coins", "count", "counter", "kills"],
+        fields: vec![
+            field(
+                &["initial"],
+                "Initial",
+                FieldKind::Number {
+                    unit: "",
+                    min: None,
+                },
+            )
+            .help("The score when the game starts. A whole number."),
+        ],
+        live: vec![LiveInfo {
+            key: "value",
+            label: "Value",
+            unit: "",
+        }],
+        events: vec![signal("changed", "On Changed", "The score changed.")],
+        actions: vec![
+            SignalInfo {
+                parameters: vec![amount()],
+                causes: vec!["changed"],
+                ..signal(
+                    "add",
+                    "Add",
+                    "Adds to the score. A negative amount takes away.",
+                )
+            },
+            SignalInfo {
+                causes: vec!["changed"],
+                ..signal(
+                    "reset",
+                    "Reset",
+                    "Puts the score back to its initial value.",
+                )
+            },
+        ],
+        ..behavior(
+            "d2o.score",
+            ScoreData::NAME,
+            "Score",
+            "Gameplay",
+            "A whole number that counts something: points, coins, kills. Other behaviors add to it through links.",
+            to_value(&ScoreData::default()),
+        )
+    }
+}
+
+fn collectible() -> ComponentInfo {
+    ComponentInfo {
+        requires: vec![ColliderData::NAME],
+        conflicts: vec![
+            CharacterMotorData::NAME,
+            FirstPersonControllerData::NAME,
+            KillZoneData::NAME,
+            CheckpointData::NAME,
+        ],
+        synonyms: vec!["coin", "pickup", "item", "collect", "gem", "star"],
+        fields: vec![
+            field(&["consume"], "Consume", FieldKind::Bool)
+                .help("The object disappears once collected."),
+        ],
+        events: vec![signal(
+            "collected",
+            "On Collected",
+            "A character touched it. Sent once.",
+        )],
+        ..behavior(
+            "d2o.collectible",
+            CollectibleData::NAME,
+            "Collectible",
+            "Gameplay",
+            "Something a character picks up by touching it. Its collider becomes a trigger. It is collected once.",
+            to_value(&CollectibleData::default()),
+        )
+    }
+}
+
+fn timer() -> ComponentInfo {
+    ComponentInfo {
+        synonyms: vec!["countdown", "clock", "time", "delay", "stopwatch"],
+        fields: vec![
+            field(
+                &["duration"],
+                "Duration",
+                FieldKind::Number {
+                    unit: "s",
+                    min: Some(0.001),
+                },
+            ),
+            field(
+                &["mode"],
+                "Mode",
+                FieldKind::Choice {
+                    options: vec![
+                        choice("countdown", "Countdown"),
+                        choice("elapsed", "Elapsed"),
+                    ],
+                },
+            )
+            .help("Countdown shows the time left. Elapsed shows the time gone by."),
+            field(&["autoStart"], "Auto Start", FieldKind::Bool)
+                .help("Starts counting when the game starts."),
+        ],
+        live: vec![
+            LiveInfo {
+                key: "time",
+                label: "Time",
+                unit: " s",
+            },
+            LiveInfo {
+                key: "running",
+                label: "Running",
+                unit: "",
+            },
+        ],
+        events: vec![signal(
+            "finished",
+            "On Finished",
+            "The duration is over. Sent once per run.",
+        )],
+        actions: vec![
+            signal("start", "Start", "Starts or resumes counting."),
+            signal("stop", "Stop", "Stops counting and keeps the time."),
+            signal(
+                "reset",
+                "Reset",
+                "Goes back to the beginning, ready for a new run.",
+            ),
+        ],
+        ..behavior(
+            "d2o.timer",
+            TimerData::NAME,
+            "Timer",
+            "Gameplay",
+            "Counts game time and says once when it is done.",
+            to_value(&TimerData::default()),
+        )
+    }
+}
+
 fn speed() -> FieldKind {
     FieldKind::Number {
         unit: "m/s",
@@ -1254,7 +1422,15 @@ pub fn broken_references(scene: &crate::SceneFile) -> Vec<String> {
 
 /// `{"version": 1, "components": […]}` for the editor.
 pub fn to_json() -> String {
-    json!({"version": CATALOG_VERSION, "components": components()}).to_string()
+    json!({
+        "version": CATALOG_VERSION,
+        "components": components(),
+        // Where the links between events and actions of an object are kept.
+        // It is not a component the user adds: the editor shows its links
+        // under the behavior that announces each event.
+        "bindingsComponent": BindingsData::NAME,
+    })
+    .to_string()
 }
 
 /// The data of a built-in component with every defaulted property written
@@ -1281,6 +1457,10 @@ pub fn normalized(name: &str, value: &Value) -> Value {
         ThirdPersonCameraData::NAME => through::<ThirdPersonCameraData>(value),
         TopDownCameraData::NAME => through::<TopDownCameraData>(value),
         AimControllerData::NAME => through::<AimControllerData>(value),
+        BindingsData::NAME => through::<BindingsData>(value),
+        ScoreData::NAME => through::<ScoreData>(value),
+        CollectibleData::NAME => through::<CollectibleData>(value),
+        TimerData::NAME => through::<TimerData>(value),
         KillZoneData::NAME => through::<KillZoneData>(value),
         CheckpointData::NAME => through::<CheckpointData>(value),
         TransformData::NAME => through::<TransformData>(value),

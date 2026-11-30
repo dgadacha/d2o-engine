@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::bindings::{BindingData, BindingsData};
 use crate::catalog;
 use crate::components::{ComponentData, TransformData, to_value};
 use crate::scene::{SceneFile, SceneObject, describe};
@@ -85,6 +86,17 @@ pub enum SceneCommand {
     RemoveComponent {
         id: Uuid,
         component: String,
+    },
+    /// Adds a link at the end of the links of an object: an event of one
+    /// of its behaviors asks an action of another object.
+    AddBinding {
+        id: Uuid,
+        binding: BindingData,
+    },
+    /// Removes the link at this position in the links of an object.
+    RemoveBinding {
+        id: Uuid,
+        index: usize,
     },
 }
 
@@ -427,9 +439,42 @@ impl SceneFile {
                         return Err(format!("{name} needs {component}: remove {name} first"));
                     }
                 }
+                // Its links go with it: they would announce nothing.
+                if let Some(mut bindings) = object.component::<BindingsData>() {
+                    bindings.links.retain(|link| &link.component != component);
+                    store_bindings(object, &bindings);
+                }
+            }
+            SceneCommand::AddBinding { id, binding } => {
+                let object = self.object_mut(*id)?;
+                if !object.components.contains_key(&binding.component) {
+                    return Err(format!("the object has no {} component", binding.component));
+                }
+                let mut bindings = object.component::<BindingsData>().unwrap_or_default();
+                bindings.links.push(binding.clone());
+                store_bindings(object, &bindings);
+            }
+            SceneCommand::RemoveBinding { id, index } => {
+                let object = self.object_mut(*id)?;
+                let mut bindings = object.component::<BindingsData>().unwrap_or_default();
+                if *index >= bindings.links.len() {
+                    return Err(format!("the object has no link {}", index + 1));
+                }
+                bindings.links.remove(*index);
+                store_bindings(object, &bindings);
             }
         }
         Ok(())
+    }
+}
+
+/// Writes the links of an object. An object without links has no
+/// `Bindings` component at all.
+fn store_bindings(object: &mut SceneObject, bindings: &BindingsData) {
+    if bindings.links.is_empty() {
+        object.components.remove(BindingsData::NAME);
+    } else {
+        object.set_component(bindings);
     }
 }
 

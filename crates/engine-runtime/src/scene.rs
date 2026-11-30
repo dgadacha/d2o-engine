@@ -10,18 +10,19 @@ use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 use engine_core::components::ComponentData as _;
 use engine_core::components::{
-    AimControllerData, BodyKind, CameraData, CharacterMotorData, CheckpointData, ColliderData,
-    ColliderShape, DirectionalLightData, FirstPersonCameraData, FirstPersonControllerData,
-    HealthData, KillZoneData, MeshRendererData, MeshSource, PlayerInputData, PrimitiveShape,
-    RigidBodyData, ThirdPersonCameraData, TopDownCameraData, TransformData,
+    AimControllerData, BindingsData, BodyKind, CameraData, CharacterMotorData, CheckpointData,
+    CollectibleData, ColliderData, ColliderShape, DirectionalLightData, FirstPersonCameraData,
+    FirstPersonControllerData, HealthData, KillZoneData, MeshRendererData, MeshSource,
+    PlayerInputData, PrimitiveShape, RigidBodyData, ScoreData, ThirdPersonCameraData, TimerData,
+    TopDownCameraData, TransformData,
 };
 use engine_core::scene::describe;
 
 use crate::behaviors::motor::{MotorSettings, controller_bundle};
 use crate::behaviors::world::trigger_bundle;
 use crate::behaviors::{
-    AimController, CharacterMotor, Checkpoint, FirstPersonCamera, Health, KillZone, PlayerInput,
-    RespawnPoint, ThirdPersonCamera, TopDownCamera,
+    AimController, Bindings, CharacterMotor, Checkpoint, Collectible, FirstPersonCamera, GameTimer,
+    Health, KillZone, PlayerInput, RespawnPoint, Score, ThirdPersonCamera, TopDownCamera,
 };
 use engine_core::{ProjectFile, SceneFile, Uuid, io};
 
@@ -311,6 +312,10 @@ pub fn spawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
                 world
                     .entity_mut(entity)
                     .insert((KillZone::new(&zone), trigger_bundle()));
+            } else if let Some(item) = object.enabled_component::<CollectibleData>() {
+                world
+                    .entity_mut(entity)
+                    .insert((Collectible::new(&item), trigger_bundle()));
             } else if object.enabled_component::<CheckpointData>().is_some() {
                 world
                     .entity_mut(entity)
@@ -383,6 +388,17 @@ pub fn spawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
                     ..OrthographicProjection::default_3d()
                 }));
             }
+        }
+        if let Some(score) = object.enabled_component::<ScoreData>() {
+            world.entity_mut(entity).insert(Score::new(&score));
+        }
+        if let Some(timer) = object.enabled_component::<TimerData>() {
+            world.entity_mut(entity).insert(GameTimer::new(&timer));
+        }
+        if let Some(links) = object.component::<BindingsData>() {
+            let index = world.resource::<ObjectIndex>();
+            let links = Bindings::new(&links, |id| index.get(id));
+            world.entity_mut(entity).insert(links);
         }
         if let Some(aim) = object.enabled_component::<AimControllerData>() {
             world

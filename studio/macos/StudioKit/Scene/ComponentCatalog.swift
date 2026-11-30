@@ -3,12 +3,15 @@ import Foundation
 /// The engine's description of the built-in components
 /// (crates/engine-core/src/catalog.rs). The inspector is built from it.
 public struct ComponentCatalog: Decodable, Equatable, Sendable {
-    public static let supportedVersion = 5
+    public static let supportedVersion = 6
 
     public let version: Int
     public let components: [ComponentInfo]
+    /// Name of the component that holds the links of an object. It is not
+    /// shown as a component: its links appear under each behavior.
+    public let bindingsComponent: String?
 
-    public static let empty = ComponentCatalog(version: supportedVersion, components: [])
+    public static let empty = ComponentCatalog(version: supportedVersion, components: [], bindingsComponent: nil)
 
     public static func decode(_ json: String) throws -> ComponentCatalog {
         try JSONDecoder().decode(ComponentCatalog.self, from: Data(json.utf8))

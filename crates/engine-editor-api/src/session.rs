@@ -671,6 +671,8 @@ impl EditorSession {
             "redoLabel": self.editor.redo_label(),
             "project": self.project,
             "scene": self.editor.scene(),
+            // Links that will not run as written. They never stop the game.
+            "bindingProblems": engine_core::bindings::problems(self.editor.scene()),
         }))
         .map_err(|error| format!("cannot encode the scene: {error}"))
     }

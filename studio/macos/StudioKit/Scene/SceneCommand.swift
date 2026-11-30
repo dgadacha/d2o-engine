@@ -16,9 +16,13 @@ public enum SceneCommand: Equatable, Sendable, Encodable {
     /// `value` nil gives the component its default data.
     case addComponent(UUID, component: String, value: JSONValue?)
     case removeComponent(UUID, component: String)
+    /// Adds a link at the end of the links of an object.
+    case addBinding(UUID, EventLink)
+    /// Removes the link at this position in the links of an object.
+    case removeBinding(UUID, index: Int)
 
     private enum Key: String, CodingKey {
-        case type, id, ids, name, parent, before, components, component, path, value, active
+        case type, id, ids, name, parent, before, components, component, path, value, active, binding, index
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -63,6 +67,14 @@ public enum SceneCommand: Equatable, Sendable, Encodable {
             try container.encode("removeComponent", forKey: .type)
             try container.encode(id, forKey: .id)
             try container.encode(component, forKey: .component)
+        case .addBinding(let id, let binding):
+            try container.encode("addBinding", forKey: .type)
+            try container.encode(id, forKey: .id)
+            try container.encode(binding, forKey: .binding)
+        case .removeBinding(let id, let index):
+            try container.encode("removeBinding", forKey: .type)
+            try container.encode(id, forKey: .id)
+            try container.encode(index, forKey: .index)
         }
     }
 }

@@ -37,7 +37,7 @@ Le projet est en cours de développement. Ce tableau dit ce qui fonctionne aujou
 | **Play** | Play, Pause et Stop dans le viewport ; la scène éditée n'est jamais touchée par le jeu |
 | **Export** | Application macOS autonome, signée pour ce Mac |
 | **Templates** | Empty 3D, First Person, Third Person et Top Down |
-| **À venir** | Liaisons événement → action, prefabs, scripts TypeScript |
+| **À venir** | Prefabs, scripts TypeScript |
 
 ## Démarrer
 
@@ -89,6 +89,9 @@ Des composants de gameplay génériques, ajoutés par **Add Component** et régl
 | [Third Person Camera](docs/behaviors/third-person-camera.md) | Caméra en orbite derrière une cible, qui évite les murs |
 | [Top Down Camera](docs/behaviors/top-down-camera.md) | Caméra au-dessus d'une cible, sous un angle fixe |
 | [Aim Controller](docs/behaviors/aim-controller.md) | Tourne l'objet vers son déplacement, la caméra ou le pointeur |
+| [Score](docs/behaviors/score.md) | Un nombre entier qui compte : points, pièces |
+| [Collectible](docs/behaviors/collectible.md) | Objet ramassé une fois par un personnage qui le touche |
+| [Timer](docs/behaviors/timer.md) | Compte le temps de jeu et annonce sa fin une fois |
 | [Kill Zone](docs/behaviors/kill-zone.md) | Volume qui renvoie un personnage à son point de réapparition, ou le tue |
 | [Checkpoint](docs/behaviors/checkpoint.md) | Point de réapparition, pris en y entrant |
 

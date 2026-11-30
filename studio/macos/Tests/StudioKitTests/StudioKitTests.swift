@@ -694,6 +694,35 @@ final class CatalogTests: XCTestCase {
         XCTAssertEqual(mover.presets?.label("gone"), "gone")
     }
 
+    func testLinksAreReadFromTheSceneAndWrittenAsCommands() throws {
+        let target = UUID()
+        let json = """
+            {"id":"\(UUID().uuidString)","name":"Coin","parent":null,"active":true,"components":{
+              "Collectible":{},
+              "Bindings":{"links":[
+                {"component":"Collectible","event":"collected","target":"\(target.uuidString.lowercased())",
+                 "targetComponent":"Score","action":"add","parameters":{"amount":3}},
+                {"component":"Collectible","event":"collected","target":null,"targetComponent":"Health","action":"kill"},
+                {"broken":true}]}}}
+            """
+        let coin = try JSONDecoder().decode(SceneObject.self, from: Data(json.utf8))
+        let links = coin.bindings(in: "Bindings")
+        // What is not a link is left out; the others keep their place in the list.
+        XCTAssertEqual(links.map(\.index), [0, 1])
+        XCTAssertEqual(links[0].binding.target, target)
+        XCTAssertEqual(links[0].binding.parameters, ["amount": .number(3)])
+        XCTAssertNil(links[1].binding.target)
+        XCTAssertEqual(links[1].binding.parameters, [:])
+        XCTAssertTrue(coin.bindings(in: "Elsewhere").isEmpty)
+
+        let object = UUID()
+        let add = try SceneTransaction("Link", [.addBinding(object, links[0].binding)]).json()
+        XCTAssertTrue(add.contains(#""type":"addBinding""#), add)
+        XCTAssertTrue(add.contains(#""targetComponent":"Score""#) && add.contains(#""amount":3"#), add)
+        let remove = try SceneTransaction("Unlink", [.removeBinding(object, index: 2)]).json()
+        XCTAssertTrue(remove.contains(#""type":"removeBinding""#) && remove.contains(#""index":2"#), remove)
+    }
+
     func testSharedValue() {
         XCTAssertEqual(SharedValue([1.0, 1.0]), .same(1.0))
         XCTAssertEqual(SharedValue([1.0, 2.0]), .mixed)

@@ -4,6 +4,7 @@
 //! Nothing here depends on Bevy. Files on disk only hold stable UUIDs, never
 //! ECS entities.
 
+pub mod bindings;
 pub mod catalog;
 pub mod commands;
 pub mod components;

@@ -50,7 +50,10 @@ struct InspectorView: View {
     /// Components every selected object has, Transform first.
     private func sharedComponents(of objects: [SceneObject]) -> [String] {
         guard let first = objects.first else { return [] }
-        return first.componentNames.filter { name in objects.allSatisfy { $0.components[name] != nil } }
+        return first.componentNames.filter { name in
+            // The links are shown under the behavior that announces each event.
+            name != model.catalog.bindingsComponent && objects.allSatisfy { $0.components[name] != nil }
+        }
     }
 }
 
@@ -131,6 +134,11 @@ private struct ComponentEditor: View {
                         }
                     }
                     .disabled(model.edit.isPlaying)
+                    // Links are made on one object at a time.
+                    if !info.events.isEmpty, objects.count == 1, let container = model.catalog.bindingsComponent {
+                        EventsSection(model: model, object: objects[0], info: info, container: container)
+                            .disabled(model.edit.isPlaying)
+                    }
                 } else if objects.count == 1, let value = objects[0].components[name] {
                     // A component the engine does not describe: shown, never lost.
                     ForEach(ComponentPresentation.lines(component: name, value: value)) { line in
@@ -233,6 +241,132 @@ private struct FieldSection<Content: View>: View {
         }
         .padding(.top, DS.Space.xs)
         .accessibilityLabel("\(title) section")
+    }
+}
+
+/// The events of a behavior, each with the actions linked to it: "when
+/// this is collected, add 1 to the score of Game".
+private struct EventsSection: View {
+    @ObservedObject var model: StudioModel
+    let object: SceneObject
+    let info: ComponentInfo
+    /// Name of the component that holds the links.
+    let container: String
+
+    var body: some View {
+        let links = object.bindings(in: container).filter { $0.binding.component == info.name }
+        FieldSection(title: "Events", startsOpen: !links.isEmpty) {
+            ForEach(info.events) { event in
+                HStack(spacing: DS.Space.xs) {
+                    Text(event.label).font(DS.Font.body)
+                    Spacer(minLength: 0)
+                    AddLinkMenu(model: model, object: object, source: info, event: event)
+                }
+                .frame(minHeight: DS.Size.row)
+                .help(event.description)
+                ForEach(links.filter { $0.binding.event == event.id }) { link in
+                    LinkRow(model: model, object: object, link: link, container: container)
+                }
+            }
+        }
+    }
+}
+
+/// Chooses an object, then one of the actions of its behaviors.
+private struct AddLinkMenu: View {
+    @ObservedObject var model: StudioModel
+    let object: SceneObject
+    let source: ComponentInfo
+    let event: SignalInfo
+
+    var body: some View {
+        // Only the objects that can be asked to do something.
+        let targets = (model.snapshot?.scene.objects ?? []).filter { !model.catalog.actions(of: $0).isEmpty }
+        Menu {
+            if targets.isEmpty {
+                Text("No object has an action yet. Add a Health, Score or Timer to one.")
+            }
+            ForEach(targets) { target in
+                Menu(target.id == object.id ? "\(target.name) (this object)" : target.name) {
+                    ForEach(model.catalog.actions(of: target), id: \.action.id) { item in
+                        Button("\(item.component.title): \(item.action.label)") {
+                            model.perform(
+                                "Link \(event.label)",
+                                [
+                                    .addBinding(
+                                        object.id,
+                                        .new(from: source.name, event: event.id, to: target.id, component: item.component, action: item.action))
+                                ])
+                        }
+                        .help(item.action.description)
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "plus.circle")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Add an action to run when this happens")
+        .accessibilityLabel("Add an action to \(event.label)")
+    }
+}
+
+/// One link: what it asks, its parameters, what is wrong with it if
+/// anything, and a button to remove it.
+private struct LinkRow: View {
+    @ObservedObject var model: StudioModel
+    let object: SceneObject
+    let link: IndexedLink
+    let container: String
+
+    var body: some View {
+        let binding = link.binding
+        let problem = model.snapshot?.bindingProblem(of: object.id, at: link.index)
+        let action = model.catalog.component(binding.targetComponent)?.actions.first { $0.id == binding.action }
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: DS.Space.xs) {
+                // Said with an icon and words, not with color alone.
+                Image(systemName: problem == nil ? "arrow.turn.down.right" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(problem == nil ? DS.Color.textSecondary.color : .yellow)
+                    .accessibilityLabel(problem == nil ? "Runs" : "Will not run")
+                Text(model.catalog.describe(binding, in: model.snapshot))
+                    .font(DS.Font.body)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
+                Button {
+                    model.perform("Remove Link", [.removeBinding(object.id, index: link.index)])
+                } label: {
+                    Image(systemName: "minus.circle")
+                }
+                .buttonStyle(.borderless)
+                .help("Remove this link")
+                .accessibilityLabel("Remove the link to \(model.catalog.describe(binding, in: model.snapshot))")
+            }
+            .frame(minHeight: DS.Size.row)
+            .help(problem ?? action?.description ?? "")
+            ForEach(action?.parameters ?? [], id: \.name) { parameter in
+                PropertyRow(parameter.label) {
+                    NumericField(
+                        parameter.label, value: binding.parameters[parameter.name]?.number, unit: "", rule: NumberRule(minimum: nil)
+                    ) { value in
+                        model.setProperty(
+                            component: container, path: ["links", "\(link.index)", "parameters", parameter.name],
+                            value: .number(value), label: "Change \(parameter.label)", on: [object.id])
+                    }
+                }
+                .padding(.leading, DS.Space.l)
+            }
+            if let problem {
+                Text(problem)
+                    .font(DS.Font.secondary)
+                    .foregroundStyle(DS.Color.textSecondary.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, DS.Space.l)
+            }
+        }
     }
 }
 

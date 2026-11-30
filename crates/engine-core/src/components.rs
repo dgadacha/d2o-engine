@@ -5,6 +5,7 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+pub use crate::bindings::{BindingData, BindingsData};
 pub use crate::first_person::FirstPersonControllerData;
 use crate::paths::validate_relative;
 
@@ -554,6 +555,77 @@ impl ComponentData for AimControllerData {
     }
 }
 
+/// A whole number that counts something: points, coins, kills.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScoreData {
+    /// The score when the game starts.
+    pub initial: i32,
+}
+
+impl ComponentData for ScoreData {
+    const NAME: &'static str = "Score";
+}
+
+/// Something a character picks up by touching it. Its collider becomes a
+/// trigger. It is collected once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CollectibleData {
+    /// Whether the object disappears once collected.
+    pub consume: bool,
+}
+
+impl Default for CollectibleData {
+    fn default() -> Self {
+        Self { consume: true }
+    }
+}
+
+impl ComponentData for CollectibleData {
+    const NAME: &'static str = "Collectible";
+}
+
+/// Which way a Timer counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TimerMode {
+    /// From the duration down to zero.
+    #[default]
+    Countdown,
+    /// From zero up to the duration.
+    Elapsed,
+}
+
+/// Counts game time and says once when it is done.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TimerData {
+    /// Seconds until it is finished.
+    pub duration: f32,
+    pub mode: TimerMode,
+    /// Starts counting when the game starts.
+    pub auto_start: bool,
+}
+
+impl Default for TimerData {
+    fn default() -> Self {
+        Self {
+            duration: 60.0,
+            mode: TimerMode::default(),
+            auto_start: true,
+        }
+    }
+}
+
+impl ComponentData for TimerData {
+    const NAME: &'static str = "Timer";
+
+    fn validate(&self) -> Result<(), String> {
+        positive("duration", self.duration)
+    }
+}
+
 /// What a Kill Zone does to a character that enters it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -610,6 +682,10 @@ pub fn validate_component(name: &str, value: &serde_json::Value) -> Result<(), S
         ThirdPersonCameraData::NAME => check::<ThirdPersonCameraData>(value),
         TopDownCameraData::NAME => check::<TopDownCameraData>(value),
         AimControllerData::NAME => check::<AimControllerData>(value),
+        BindingsData::NAME => check::<BindingsData>(value),
+        ScoreData::NAME => check::<ScoreData>(value),
+        CollectibleData::NAME => check::<CollectibleData>(value),
+        TimerData::NAME => check::<TimerData>(value),
         KillZoneData::NAME => check::<KillZoneData>(value),
         CheckpointData::NAME => check::<CheckpointData>(value),
         TransformData::NAME => check::<TransformData>(value),

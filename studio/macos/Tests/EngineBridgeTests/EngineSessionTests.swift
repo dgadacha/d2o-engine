@@ -136,7 +136,8 @@ final class EngineSessionTests: XCTestCase {
             [
                 "Transform", "MeshRenderer", "Camera", "DirectionalLight", "Collider", "RigidBody", "Health",
                 "CharacterMotor", "PlayerInput", "FirstPersonCamera", "FirstPersonController", "ThirdPersonCamera",
-                "TopDownCamera", "AimController", "KillZone", "Checkpoint",
+                "TopDownCamera", "AimController", "Score", "Collectible", "Timer", "KillZone",
+                "Checkpoint",
             ])
     }
 
@@ -164,6 +165,56 @@ final class EngineSessionTests: XCTestCase {
         XCTAssertNotNil(controller.fields.first { $0.label == "Jump Velocity" }?.help)
         // Components without sections are one ungrouped list, as before.
         XCTAssertEqual(catalog.component("Health")?.groups.map(\.section), [nil])
+    }
+
+    /// A link made the way the inspector makes it goes through the engine,
+    /// comes back in the scene, says what is wrong with it, and is undone.
+    func testLinksGoThroughTheEngineAndReportTheirProblems() throws {
+        let session = try EngineSession(projectRoot: try scratchProject())
+        defer { session.close() }
+        let catalog = try ComponentCatalog.decode(try EngineSession.catalogJSON())
+        let container = try XCTUnwrap(catalog.bindingsComponent)
+        func snapshot() throws -> SceneSnapshot { try SceneSnapshot.decode(try session.sceneSnapshotJSON()) }
+        func run(_ label: String, _ commands: [SceneCommand]) throws {
+            _ = try session.execute(requestJSON: try SceneTransaction(label, commands).json())
+        }
+        let cube = try XCTUnwrap(try snapshot().scene.objects.first { $0.name == "Cube" })
+        let ground = try XCTUnwrap(try snapshot().scene.objects.first { $0.id != cube.id && $0.components["Camera"] == nil })
+        try run("Add", [.addComponent(cube.id, component: "Timer", value: nil), .addComponent(ground.id, component: "Score", value: nil)])
+
+        // What the Add menu offers for the ground: the two actions of its Score.
+        let target = try XCTUnwrap(try snapshot().object(ground.id))
+        let offered = catalog.actions(of: target)
+        XCTAssertEqual(offered.map { "\($0.component.name).\($0.action.id)" }, ["Score.add", "Score.reset"])
+        let timer = try XCTUnwrap(catalog.component("Timer"))
+        let link = EventLink.new(from: timer.name, event: "finished", to: ground.id, component: offered[0].component, action: offered[0].action)
+        try run("Link On Finished", [.addBinding(cube.id, link)])
+
+        var links = try XCTUnwrap(try snapshot().object(cube.id)).bindings(in: container)
+        XCTAssertEqual(links.map(\.binding), [link])
+        XCTAssertEqual(links[0].binding.parameters, ["amount": .number(1)])
+        XCTAssertEqual(try snapshot().bindingProblems, [])
+        XCTAssertEqual(catalog.describe(link, in: try snapshot()), "\(ground.name) ▸ Score ▸ Add")
+
+        // The amount is edited like any property.
+        try run("Change Amount", [.setProperty(cube.id, component: container, path: ["links", "0", "parameters", "amount"], value: .number(5))])
+        links = try XCTUnwrap(try snapshot().object(cube.id)).bindings(in: container)
+        XCTAssertEqual(links[0].binding.parameters["amount"], .number(5))
+
+        // Deleting the target is allowed; the link stays and says why it will not run.
+        try run("Delete", [.deleteObjects([ground.id])])
+        var now = try snapshot()
+        XCTAssertEqual(now.object(cube.id)?.bindings(in: container).count, 1)
+        XCTAssertEqual(now.bindingProblem(of: cube.id, at: 0), "The object that acts was deleted. Choose another one.")
+        XCTAssertEqual(catalog.describe(links[0].binding, in: now), "Missing object ▸ Score ▸ Add")
+        XCTAssertTrue(try session.undo())
+        XCTAssertEqual(try snapshot().bindingProblems, [])
+
+        try run("Remove Link", [.removeBinding(cube.id, index: 0)])
+        now = try snapshot()
+        XCTAssertNil(now.object(cube.id)?.components[container], "no links, no container")
+        XCTAssertTrue(try session.undo())
+        XCTAssertEqual(try snapshot().object(cube.id)?.bindings(in: container).count, 1)
     }
 
     /// Choosing a preset is one step of history, and changing a value by

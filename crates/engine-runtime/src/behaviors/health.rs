@@ -113,7 +113,7 @@ impl Plugin for HealthPlugin {
 /// in the order they were sent. A request for an entity that is gone, or
 /// that has no `Health`, is dropped.
 #[allow(clippy::too_many_arguments)]
-fn apply_health_requests(
+pub(super) fn apply_health_requests(
     time: Res<Time>,
     mut healths: Query<&mut Health>,
     mut revives: MessageReader<ReviveRequest>,

@@ -5,13 +5,17 @@
 //! in this module knows a game or a template.
 
 pub mod aim;
+pub mod bindings;
 pub mod cameras;
 pub mod first_person;
+pub mod gameplay;
 pub mod health;
 pub mod input;
 pub mod motor;
 pub mod world;
 
+#[cfg(test)]
+mod bindings_tests;
 #[cfg(test)]
 mod camera_tests;
 #[cfg(test)]
@@ -24,8 +28,10 @@ use serde_json::{Map, Value, json};
 
 use crate::scene::ObjectId;
 pub use aim::{AimController, PointerPosition};
+pub use bindings::{ActionRequest, BehaviorEvent, BindingStats, Bindings};
 pub use cameras::{ThirdPersonCamera, TopDownCamera};
 pub use first_person::FirstPersonCamera;
+pub use gameplay::{Collectible, GameTimer, Score};
 pub use health::{DamageApplied, DamageRequest, Died, HealRequest, Healed, Health, ReviveRequest};
 pub use input::{ActionMap, LookInput, MoveIntent, PlayerInput, PointerCapture};
 pub use motor::{CharacterMotor, MotorSettings, PhysicsPose};
@@ -46,6 +52,8 @@ impl Plugin for BehaviorsPlugin {
             first_person::FirstPersonPlugin,
             cameras::CamerasPlugin,
             aim::AimPlugin,
+            bindings::BindingsPlugin,
+            gameplay::GameplayPlugin,
             world::WorldPlugin,
         ))
         .add_systems(Update, cameras::want_pointer);
@@ -65,8 +73,10 @@ pub fn live_values(world: &mut World) -> Value {
         Option<&Health>,
         Option<&CharacterMotor>,
         Option<&AimController>,
+        Option<&Score>,
+        Option<&GameTimer>,
     )>();
-    for (id, transform, health, motor, aim) in query.iter(world) {
+    for (id, transform, health, motor, aim, score, timer) in query.iter(world) {
         let mut components = Map::new();
         components.insert(
             "Transform".into(),
@@ -86,6 +96,18 @@ pub fn live_values(world: &mut World) -> Value {
                     "grounded": motor.is_grounded(),
                     "speed": (motor.ground_speed() * 100.0).round() / 100.0,
                     "crouched": motor.is_crouched(),
+                }),
+            );
+        }
+        if let Some(score) = score {
+            components.insert("Score".into(), json!({"value": score.value()}));
+        }
+        if let Some(timer) = timer {
+            components.insert(
+                "Timer".into(),
+                json!({
+                    "time": (timer.time() * 10.0).round() / 10.0,
+                    "running": timer.is_running(),
                 }),
             );
         }
