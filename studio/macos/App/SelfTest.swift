@@ -284,6 +284,7 @@ final class SelfTest {
         await shellChecks(project: project)
         await editingChecks(original: project)
         await playChecks(original: project)
+        await firstPersonChecks(original: project)
 
         guard let liveView = model.viewport, let liveWindow = liveView.window else { return }
 
@@ -393,8 +394,9 @@ final class SelfTest {
         // The inspector is built from the engine's catalog: it must decode.
         let catalog = model.catalog
         check(
-            "the engine's catalog decodes: seven components, Health is a behavior",
-            catalog.components.count == 7 && catalog.component("Health")?.behavior == true
+            "the engine's catalog decodes: components, behaviors and object references",
+            catalog.components.count >= 10 && catalog.component("Health")?.behavior == true
+                && catalog.component("FirstPersonCamera")?.fields.first?.kind == .object(required: true)
                 && catalog.component("Health")?.stableID == "d2o.health" && catalog.component("Transform")?.behavior == false,
             "\(catalog.components.map(\.name))")
 
@@ -1237,7 +1239,15 @@ final class SelfTest {
         let memoryBefore = footprintMiB()
         var failures: [String] = []
         var peak = 0.0
-        for round in 1...20 {
+        // D2O_SELFTEST_PLAY_CYCLES=60 prints the memory every 20 rounds, to
+        // tell a leak (a steady slope) from noise (a plateau).
+        let rounds = Int(ProcessInfo.processInfo.environment["D2O_SELFTEST_PLAY_CYCLES"] ?? "") ?? 20
+        for round in 1...rounds {
+            if round > 1, round % 20 == 1 {
+                await pause(1.0)
+                print(String(format: "SELFTEST play round %d footprint %.1f MiB", round - 1, footprintMiB()))
+                fflush(stdout)
+            }
             commands.perform("run.play")
             if !(await waitUntil(2) { model.edit.play == .playing }) { failures.append("round \(round): did not start") }
             await pause(0.15)
@@ -1254,7 +1264,7 @@ final class SelfTest {
         report.measurements["footprint_after_20_play_cycles_mib"] = memoryAfter
         report.measurements["footprint_peak_while_playing_mib"] = peak
         check(
-            "20 Play/Stop rounds without error", failures.isEmpty && view.lastError == nil && model.errorMessage == nil,
+            "\(rounds) Play/Stop rounds without error", failures.isEmpty && view.lastError == nil && model.errorMessage == nil,
             failures.joined(separator: "; "))
         check(
             "memory stable across the Play/Stop rounds (under 5 % growth)", memoryAfter < memoryBefore * 1.05,
@@ -1272,6 +1282,198 @@ final class SelfTest {
         let closed = controller.requestCloseProject()
         await pause(0.4)
         check("closing the project while playing ends the game cleanly", closed && !controller.hasProject && controller.isWelcomeVisible)
+    }
+
+    // MARK: First Person template
+
+    private func gameKey(_ code: UInt16, down: Bool, in window: NSWindow) {
+        guard
+            let event = NSEvent.keyEvent(
+                with: down ? .keyDown : .keyUp, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)
+        else { return }
+        NSApp.sendEvent(event)
+    }
+
+    private func modifierKey(_ code: UInt16, flags: NSEvent.ModifierFlags, in window: NSWindow) {
+        guard
+            let event = NSEvent.keyEvent(
+                with: .flagsChanged, location: .zero, modifierFlags: flags,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)
+        else { return }
+        NSApp.sendEvent(event)
+    }
+
+    /// Creates a project from the First Person template and plays it with
+    /// real key and mouse events sent to the viewport.
+    private func firstPersonChecks(original: URL) async {
+        let commands = controller.commands
+        guard let template = controller.templates.available.first(where: { $0.id == "first-person" }) else {
+            check("the First Person template is available", false, "\(controller.templates.available.map(\.id))")
+            return
+        }
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("d2o-fp-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer {
+            model.viewport?.releasePointer()
+            if model.edit.isPlaying { model.stop() }
+            controller.unsavedAnswerWithoutDialog = .discard
+            controller.openProject(at: original)
+            try? FileManager.default.removeItem(at: scratch)
+        }
+        controller.unsavedAnswerWithoutDialog = .discard
+        do {
+            try controller.createProject(name: "FP Test", in: scratch, template: template)
+        } catch {
+            check("a First Person project is created", false, "\(error)")
+            return
+        }
+        guard await waitUntil(5, { model.viewport?.isAttached == true && model.projectName == "FP Test" }),
+            let view = model.viewport, let window = view.window,
+            let player = model.snapshot?.scene.objects.first(where: { $0.components["PlayerInput"] != nil })
+        else {
+            check("a First Person project is created", false, controller.lastReportedError ?? "")
+            return
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        await pause(0.5)
+        check(
+            "a First Person project opens with its player selected",
+            model.selection == [player.id] && player.components["CharacterMotor"] != nil,
+            "\(model.snapshot?.scene.objects.count ?? 0) objects, selected “\(model.primaryObject?.name ?? "none")”")
+
+        func place() -> SIMD3<Double> {
+            SIMD3(
+                liveNumber(player.id, "Transform", ["position", "0"]) ?? .nan,
+                liveNumber(player.id, "Transform", ["position", "1"]) ?? .nan,
+                liveNumber(player.id, "Transform", ["position", "2"]) ?? .nan)
+        }
+        func speed() -> Double { liveNumber(player.id, "CharacterMotor", ["speed"]) ?? -1 }
+        func settle(_ seconds: Double) async {
+            await pause(seconds)
+            if let session = model.session { model.live.read(from: session) }
+        }
+
+        commands.perform("run.play")
+        guard await waitUntil(3, { model.edit.play == .playing }) else {
+            check("the First Person project plays", false, controller.lastReportedError ?? "")
+            return
+        }
+        await settle(0.8)
+        let start = place()
+        check(
+            "the game takes the keyboard and asks for the pointer",
+            window.firstResponder === view && model.edit.wantsPointer && !view.isPointerCaptured,
+            "wants pointer: \(model.edit.wantsPointer)")
+        check(
+            "the player stands on the floor",
+            abs(start.y - 0.92) < 0.05 && model.live.values[player.id]?["CharacterMotor"]?.value(at: ["grounded"])?.bool == true,
+            String(format: "y %.3f", start.y))
+
+        // W: forward, toward the doorway (-Z), at the walking speed of the template.
+        gameKey(13, down: true, in: window)
+        await settle(1.0)
+        let walking = speed()
+        let walked = place()
+        check(
+            "W walks forward at 4 m/s", abs(walking - 4) < 0.2 && walked.z < start.z - 2.5 && abs(walked.x - start.x) < 0.1,
+            String(format: "%.2f m/s, z %.2f -> %.2f", walking, start.z, walked.z))
+
+        // Shift arrives as a modifier change, not as a key.
+        modifierKey(56, flags: .shift, in: window)
+        await settle(0.6)
+        let sprinting = speed()
+        modifierKey(56, flags: [], in: window)
+        await settle(0.5)
+        check(
+            "Shift sprints at 7 m/s and releasing it walks again", abs(sprinting - 7) < 0.3 && abs(speed() - 4) < 0.3,
+            String(format: "%.2f m/s then %.2f m/s", sprinting, speed()))
+        gameKey(13, down: false, in: window)
+        await settle(0.5)
+        check("releasing W stops the player", speed() < 0.05, String(format: "%.2f m/s", speed()))
+
+        // Space: a jump of about one meter.
+        let ground = place().y
+        gameKey(49, down: true, in: window)
+        var top = ground
+        for _ in 0..<40 {
+            await pause(0.02)
+            if let session = model.session { model.live.read(from: session) }
+            top = max(top, place().y)
+        }
+        gameKey(49, down: false, in: window)
+        await settle(0.6)
+        check(
+            "Space jumps about one meter and the player lands",
+            top - ground > 0.8 && top - ground < 1.15 && abs(place().y - ground) < 0.05,
+            String(format: "rose %.2f m", top - ground))
+
+        // A click takes the pointer; the mouse then turns the view.
+        if let down = mouseEvent(.leftMouseDown, view, x: view.bounds.midX, y: view.bounds.midY) {
+            view.mouseDown(with: down)
+        }
+        await pause(0.2)
+        let captured = view.isPointerCaptured
+        // A quarter turn to the right: 90 degrees at 0.0025 rad per point.
+        if let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: .zero, mouseButton: .left) {
+            move.setIntegerValueField(.mouseEventDeltaX, value: 628)
+            move.setIntegerValueField(.mouseEventDeltaY, value: 0)
+            if let event = NSEvent(cgEvent: move) { view.mouseMoved(with: event) }
+        }
+        await settle(0.3)
+        let beforeTurnWalk = place()
+        gameKey(13, down: true, in: window)
+        await settle(0.8)
+        gameKey(13, down: false, in: window)
+        let afterTurnWalk = place()
+        check(
+            "a click captures the pointer and the mouse turns the view",
+            captured && afterTurnWalk.x > beforeTurnWalk.x + 2 && abs(afterTurnWalk.z - beforeTurnWalk.z) < 0.3,
+            String(format: "captured: %@, moved x %+.2f z %+.2f", "\(captured)", afterTurnWalk.x - beforeTurnWalk.x, afterTurnWalk.z - beforeTurnWalk.z))
+
+        // Escape gives the pointer back and holds nothing down.
+        gameKey(13, down: true, in: window)
+        await pause(0.2)
+        gameKey(53, down: true, in: window)
+        await settle(0.6)
+        check(
+            "Escape releases the pointer and every key", !view.isPointerCaptured && speed() < 0.05 && model.edit.play == .playing,
+            String(format: "captured: %@, %.2f m/s", "\(view.isPointerCaptured)", speed()))
+        gameKey(13, down: false, in: window)
+
+        // Stop, change the speed in the inspector, play again.
+        commands.perform("run.stop")
+        _ = await waitUntil(3) { model.edit.play == .stopped }
+        check("Stop leaves the pointer free", !view.isPointerCaptured)
+        model.select(ordered: [player.id])
+        model.setProperty(component: "CharacterMotor", path: ["speed"], value: .number(2), label: "Change Speed")
+        await pause(0.2)
+        commands.perform("run.play")
+        _ = await waitUntil(3) { model.edit.play == .playing }
+        await settle(0.6)
+        gameKey(13, down: true, in: window)
+        await settle(0.8)
+        let slow = speed()
+        gameKey(13, down: false, in: window)
+        check("a speed changed in the inspector is the speed in the game", abs(slow - 2) < 0.15, String(format: "%.2f m/s", slow))
+        commands.perform("run.stop")
+        _ = await waitUntil(3) { model.edit.play == .stopped }
+
+        // A camera whose target is gone: Play says so instead of doing nothing.
+        model.perform("Delete", [.deleteObjects([player.id])])
+        await pause(0.2)
+        commands.perform("run.play")
+        await pause(0.3)
+        check(
+            "Play is refused when a behavior points at a deleted object",
+            model.edit.play == .stopped && (controller.lastReportedError ?? "").contains("was deleted"),
+            controller.lastReportedError ?? "")
+        commands.perform("edit.undo")
+        await pause(0.2)
+        check("the keyboard is back with the editor after Stop", commands.isEnabled("object.new.cube"))
     }
 
     // MARK: Export
@@ -1364,6 +1566,7 @@ final class SelfTest {
             print(String(format: "SELFTEST measure %@ = %.2f", name, value))
         }
         print("SELFTEST \(report.checks.count - failed)/\(report.checks.count) checks passed")
+        model.viewport?.releasePointer()  // never leave the pointer hidden
         controller.prepareToTerminate()
         exit(failed == 0 ? 0 : 1)
     }

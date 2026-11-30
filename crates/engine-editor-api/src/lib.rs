@@ -13,6 +13,6 @@ mod viewport;
 pub use camera::OrbitCamera;
 pub use engine_core::commands::{Outcome, SceneCommand};
 pub use engine_core::{Uuid, catalog};
-pub use session::{EditorSession, EditorState, PlayState, SessionStats};
+pub use session::{EditorSession, EditorState, PlayState, SessionStats, key_code};
 pub use tools::{Space, Tool};
 pub use viewport::{PointerButton, ViewportInput, ViewportSize};

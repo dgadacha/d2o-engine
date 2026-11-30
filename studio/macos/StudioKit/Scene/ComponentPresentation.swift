@@ -31,6 +31,9 @@ public enum ComponentPresentation {
         case "Collider": "square.dashed"
         case "RigidBody": "scalemass"
         case "Health": "heart"
+        case "CharacterMotor": "figure.walk"
+        case "PlayerInput": "keyboard"
+        case "FirstPersonCamera": "eye"
         default: "puzzlepiece.extension"
         }
     }

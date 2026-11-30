@@ -34,6 +34,8 @@ impl Plugin for RuntimePlugin {
         app.add_plugins((
             SimulationPlugin,
             BehaviorsPlugin,
+            // This world owns its window: it captures the pointer itself.
+            behaviors::input::WindowPointerPlugin,
             ScenePlugin::from_disk(self.options.project_root.clone()),
         ));
         if let Some(smoke) = &self.options.smoke {

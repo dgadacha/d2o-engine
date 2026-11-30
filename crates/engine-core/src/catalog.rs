@@ -8,13 +8,13 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::components::{
-    BodyKind, CameraData, ColliderData, ColliderShape, ComponentData, DirectionalLightData,
-    ENABLED_KEY, HealthData, MeshRendererData, MeshSource, PrimitiveShape, RigidBodyData,
-    TransformData, to_value,
+    BodyKind, CameraData, CharacterMotorData, ColliderData, ColliderShape, ComponentData,
+    DirectionalLightData, ENABLED_KEY, FirstPersonCameraData, HealthData, MeshRendererData,
+    MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData, TransformData, to_value,
 };
 
 /// Bumped when the shape of the catalog changes.
-pub const CATALOG_VERSION: u32 = 2;
+pub const CATALOG_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,6 +32,8 @@ pub struct ComponentInfo {
     pub default: Value,
     /// Components added along with this one when missing.
     pub requires: Vec<&'static str>,
+    /// Components that cannot be on the same object.
+    pub conflicts: Vec<&'static str>,
     /// False for components every object has and keeps.
     pub removable: bool,
     /// A behavior can be switched off with `"enabled": false`.
@@ -112,6 +114,11 @@ pub enum FieldKind {
     Mesh {
         primitives: Vec<ChoiceOption>,
     },
+    /// Another object of the scene, stored as its id or `null`. A required
+    /// reference must be set, and its object must exist, for the game to start.
+    Object {
+        required: bool,
+    },
     /// One of several shapes, each with its own properties:
     /// `{"box": {"size": […]}}`.
     Variant {
@@ -162,6 +169,7 @@ fn build() -> Vec<ComponentInfo> {
             description: "Position, rotation and scale relative to the parent.",
             default: to_value(&TransformData::default()),
             requires: vec![],
+            conflicts: vec![],
             removable: false,
             behavior: false,
             synonyms: vec!["position", "rotation", "scale"],
@@ -190,6 +198,7 @@ fn build() -> Vec<ComponentInfo> {
                 color: [0.8, 0.8, 0.8, 1.0],
             }),
             requires: vec![],
+            conflicts: vec![],
             removable: true,
             behavior: false,
             synonyms: vec!["model", "shape", "cube", "sphere"],
@@ -222,6 +231,7 @@ fn build() -> Vec<ComponentInfo> {
             description: "The point of view the game is drawn from.",
             default: to_value(&CameraData::default()),
             requires: vec![],
+            conflicts: vec![],
             removable: true,
             behavior: false,
             synonyms: vec!["view", "lens"],
@@ -243,6 +253,7 @@ fn build() -> Vec<ComponentInfo> {
             description: "Light from one direction, like the sun.",
             default: to_value(&DirectionalLightData::default()),
             requires: vec![],
+            conflicts: vec![],
             removable: true,
             behavior: false,
             synonyms: vec!["sun", "lamp"],
@@ -276,6 +287,7 @@ fn build() -> Vec<ComponentInfo> {
                 sensor: false,
             }),
             requires: vec![],
+            conflicts: vec![],
             removable: true,
             behavior: false,
             synonyms: vec!["collision", "trigger", "hitbox"],
@@ -330,6 +342,7 @@ fn build() -> Vec<ComponentInfo> {
                 kind: BodyKind::Dynamic,
             }),
             requires: vec![ColliderData::NAME],
+            conflicts: vec![CharacterMotorData::NAME],
             removable: true,
             behavior: false,
             synonyms: vec!["physics", "gravity", "mass"],
@@ -357,6 +370,7 @@ fn build() -> Vec<ComponentInfo> {
             description: "Hit points. The object dies once when they reach zero.",
             default: to_value(&HealthData::default()),
             requires: vec![],
+            conflicts: vec![],
             removable: true,
             behavior: true,
             synonyms: vec!["hp", "life", "hit points", "damage"],
@@ -438,7 +452,113 @@ fn build() -> Vec<ComponentInfo> {
                 ),
             ],
         },
+        ComponentInfo {
+            id: "d2o.character_motor",
+            version: 1,
+            name: CharacterMotorData::NAME,
+            title: "Character Motor",
+            category: "Movement",
+            description: "Moves the object like a character: ground, slopes, steps, walls, gravity and jumps.",
+            default: to_value(&CharacterMotorData::default()),
+            requires: vec![ColliderData::NAME],
+            conflicts: vec![RigidBodyData::NAME],
+            removable: true,
+            behavior: true,
+            synonyms: vec!["controller", "walk", "run", "jump", "player", "movement"],
+            live: vec![
+                LiveInfo {
+                    key: "grounded",
+                    label: "On Ground",
+                    unit: "",
+                },
+                LiveInfo {
+                    key: "speed",
+                    label: "Speed",
+                    unit: " m/s",
+                },
+            ],
+            events: vec![],
+            actions: vec![],
+            fields: vec![
+                field(&["speed"], "Speed", speed()),
+                field(&["sprintSpeed"], "Sprint Speed", speed()),
+                field(
+                    &["acceleration"],
+                    "Acceleration",
+                    FieldKind::Number {
+                        unit: "m/s²",
+                        min: Some(0.001),
+                    },
+                ),
+                field(
+                    &["gravity"],
+                    "Gravity",
+                    FieldKind::Number {
+                        unit: "m/s²",
+                        min: Some(0.001),
+                    },
+                ),
+                field(&["jumpSpeed"], "Jump Speed", speed()),
+                field(&["stepHeight"], "Step Height", length(Some(0.0))),
+                field(&["slopeLimit"], "Slope Limit", FieldKind::Angle),
+            ],
+        },
+        ComponentInfo {
+            id: "d2o.player_input",
+            version: 1,
+            name: PlayerInputData::NAME,
+            title: "Player Input",
+            category: "Movement",
+            description: "Lets the player drive the Character Motor: move with W A S D or the arrows, Space to jump, Shift to sprint.",
+            default: to_value(&PlayerInputData::default()),
+            requires: vec![CharacterMotorData::NAME, ColliderData::NAME],
+            conflicts: vec![],
+            removable: true,
+            behavior: true,
+            synonyms: vec!["keyboard", "controls", "wasd", "zqsd"],
+            live: vec![],
+            events: vec![],
+            actions: vec![],
+            fields: vec![],
+        },
+        ComponentInfo {
+            id: "d2o.first_person_camera",
+            version: 1,
+            name: FirstPersonCameraData::NAME,
+            title: "First Person Camera",
+            category: "Camera",
+            description: "Puts the camera at the eyes of a target and turns it with the mouse. The target turns with the view.",
+            default: to_value(&FirstPersonCameraData::default()),
+            requires: vec![CameraData::NAME],
+            conflicts: vec![],
+            removable: true,
+            behavior: true,
+            synonyms: vec!["fps", "look", "mouse look", "view"],
+            live: vec![],
+            events: vec![],
+            actions: vec![],
+            fields: vec![
+                field(&["target"], "Target", FieldKind::Object { required: true }),
+                field(&["eyeHeight"], "Eye Height", length(Some(0.0))),
+                field(
+                    &["sensitivity"],
+                    "Sensitivity",
+                    FieldKind::Number {
+                        unit: "",
+                        min: Some(0.001),
+                    },
+                ),
+                field(&["pitchLimit"], "Pitch Limit", FieldKind::Angle),
+            ],
+        },
     ]
+}
+
+fn speed() -> FieldKind {
+    FieldKind::Number {
+        unit: "m/s",
+        min: Some(0.0),
+    }
 }
 
 fn amount() -> ParameterInfo {
@@ -457,6 +577,47 @@ pub fn components() -> &'static [ComponentInfo] {
 
 pub fn component(name: &str) -> Option<&'static ComponentInfo> {
     components().iter().find(|info| info.name == name)
+}
+
+/// The object references of a scene that cannot be followed: a required
+/// one left empty, or one that names an object that is gone. In words, for
+/// the user, with the object and the property to fix.
+pub fn broken_references(scene: &crate::SceneFile) -> Vec<String> {
+    let mut problems = Vec::new();
+    for object in &scene.objects {
+        for (name, data) in &object.components {
+            let Some(info) = component(name) else {
+                continue;
+            };
+            if !crate::components::is_enabled(data) || !scene.is_active_in_hierarchy(object.id) {
+                continue;
+            }
+            for field in &info.fields {
+                let FieldKind::Object { required } = field.kind else {
+                    continue;
+                };
+                let value = field
+                    .path
+                    .iter()
+                    .try_fold(data, |value, key| value.get(key));
+                let id = value
+                    .and_then(Value::as_str)
+                    .and_then(|text| uuid::Uuid::parse_str(text).ok());
+                match id {
+                    None if required => problems.push(format!(
+                        "{} of “{}” has no {}. Choose one in the inspector.",
+                        info.title, object.name, field.label
+                    )),
+                    Some(id) if scene.object(id).is_none() => problems.push(format!(
+                        "{} of “{}”: its {} was deleted. Choose another one in the inspector.",
+                        info.title, object.name, field.label
+                    )),
+                    _ => {}
+                }
+            }
+        }
+    }
+    problems
 }
 
 /// `{"version": 1, "components": […]}` for the editor.
@@ -481,6 +642,9 @@ pub fn normalized(name: &str, value: &Value) -> Value {
     }
     match name {
         HealthData::NAME => through::<HealthData>(value),
+        CharacterMotorData::NAME => through::<CharacterMotorData>(value),
+        PlayerInputData::NAME => through::<PlayerInputData>(value),
+        FirstPersonCameraData::NAME => through::<FirstPersonCameraData>(value),
         TransformData::NAME => through::<TransformData>(value),
         MeshRendererData::NAME => through::<MeshRendererData>(value),
         CameraData::NAME => through::<CameraData>(value),

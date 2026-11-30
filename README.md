@@ -4,7 +4,7 @@ Moteur 3D natif pour développeurs indépendants, écrit en Rust sur Bevy. Cible
 
 Développé par Deedoo Labs. L'éditeur s'appelle D2O Studio : une application macOS native en SwiftUI et AppKit, dans laquelle le moteur Rust dessine avec Metal.
 
-État : édition de scène, mode Play et export en place sur macOS ARM64. Premier comportement natif : Health. Le jeu ne reçoit pas encore le clavier ni la souris. Voir `docs/STATUS.md` pour ce qui est réellement vérifié.
+État : édition de scène, mode Play et export en place sur macOS ARM64. Le template First Person est jouable au clavier et à la souris. Comportements natifs : Health, Character Motor, Player Input, First Person Camera (`docs/behaviors/`). Voir `docs/STATUS.md` pour ce qui est réellement vérifié.
 
 ## Documents
 

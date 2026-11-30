@@ -130,7 +130,12 @@ final class EngineSessionTests: XCTestCase {
         let root = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(try EngineSession.catalogJSON().utf8)) as? [String: Any])
         let names = (root["components"] as? [[String: Any]])?.compactMap { $0["name"] as? String }
-        XCTAssertEqual(names, ["Transform", "MeshRenderer", "Camera", "DirectionalLight", "Collider", "RigidBody", "Health"])
+        XCTAssertEqual(
+            names,
+            [
+                "Transform", "MeshRenderer", "Camera", "DirectionalLight", "Collider", "RigidBody", "Health",
+                "CharacterMotor", "PlayerInput", "FirstPersonCamera",
+            ])
     }
 
     func testEditUndoRedoAndModifiedFlag() throws {

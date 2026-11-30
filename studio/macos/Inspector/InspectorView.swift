@@ -280,6 +280,12 @@ private struct FieldEditor: View {
                     FieldEditor(model: model, objects: objects, component: component, field: inner, base: path + [key])
                 }
             }
+        case .object(let required):
+            ObjectField(
+                model: model, label: field.label, value: shared(), required: required,
+                // An object cannot be its own target.
+                excluded: Set(objects.map(\.id))
+            ) { set([], $0) }
         case .unknown:
             PropertyRow(field.label) { Text(shared().value?.display ?? "—").textSelection(.enabled) }
         }
@@ -288,6 +294,59 @@ private struct FieldEditor: View {
     /// Angles are compared as shown, so that 90 and 90.00001 are not "mixed".
     private func rounded(_ value: Double) -> Double {
         (value * 1000).rounded() / 1000
+    }
+}
+
+/// A reference to another object of the scene, chosen from a list. A target
+/// that was deleted stays visible, marked as missing.
+private struct ObjectField: View {
+    @ObservedObject var model: StudioModel
+    let label: String
+    let value: SharedValue<JSONValue>
+    let required: Bool
+    let excluded: Set<UUID>
+    let onCommit: (JSONValue) -> Void
+
+    private static let none = "none"
+    private static let mixed = "mixed"
+
+    var body: some View {
+        let objects = (model.snapshot?.scene.objects ?? []).filter { !excluded.contains($0.id) }
+        let currentID = value.value?.string.flatMap(UUID.init(uuidString:))
+        let isMissing = currentID.map { id in model.snapshot?.object(id) == nil } ?? false
+        let tag = value.isMixed ? Self.mixed : currentID?.uuidString ?? Self.none
+        PropertyRow(label) {
+            HStack(spacing: DS.Space.xs) {
+                Picker(
+                    label,
+                    selection: Binding(
+                        get: { tag },
+                        set: { chosen in
+                            if chosen == Self.none {
+                                onCommit(.null)
+                            } else if let id = UUID(uuidString: chosen) {
+                                onCommit(.string(id.uuidString.lowercased()))
+                            }
+                        })
+                ) {
+                    if value.isMixed { Text("—").tag(Self.mixed) }
+                    Text("None").tag(Self.none)
+                    if isMissing, let currentID { Text("Missing object").tag(currentID.uuidString) }
+                    Divider()
+                    ForEach(objects) { object in
+                        Label(object.name, systemImage: object.systemImage).tag(object.id.uuidString)
+                    }
+                }
+                .labelsHidden()
+                // Said with an icon and words, not with color alone.
+                if isMissing || (required && currentID == nil && !value.isMixed) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.yellow)
+                        .help(isMissing ? "This object was deleted. Choose another one." : "Choose an object: the game cannot start without it.")
+                        .accessibilityLabel(isMissing ? "Missing object" : "Required")
+                }
+            }
+        }
     }
 }
 

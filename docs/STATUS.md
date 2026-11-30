@@ -27,16 +27,16 @@ Depuis la racine du dépôt :
 | --- | --- |
 | `cargo fmt --all --check` | OK |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | OK, aucun avertissement |
-| `cargo test --workspace --locked` | 85 tests, 85 réussis |
+| `cargo test --workspace --locked` | 112 tests, 112 réussis |
 | Tests Swift (`EngineBridgeTests` 19, `StudioKitTests` 55) | 74 tests, 74 réussis |
-| Auto-test de Studio, release, `examples/basic-scene` | 104 contrôles sur 104 sur une passe sans toucher au Mac. Puis, avec deux contrôles de plus (106) et le Mac utilisé pendant les passes : 104, 105 et 104 sur 106. Les seuls échecs sont des captures de l'éditeur prises alors que la fenêtre était masquée et Studio en arrière-plan, ce que le test relève lui-même. **Une passe à 106 sur 106 reste à faire, Mac au repos.** |
+| CI du commit `68cb162` (M2, T1, B1) | macOS ARM64 et Windows x64 : succès. `main` est repassée au vert. |
+| Auto-test de Studio, release, `examples/basic-scene` | 119 contrôles sur 119 à la dernière passe. Les passes faites pendant que le Mac était utilisé échouent sur les captures de l'éditeur, fenêtre masquée, ce que le test relève lui-même. |
 | Auto-test de Studio, release, `benchmarks/cubes-1000` | 60 sur 61 : la palette ne s'est pas ouverte, Studio n'étant plus l'application active (voir les limites). Les contrôles d'édition propres à l'exemple y sont sautés. |
 | `git status` sur `examples/`, `benchmarks/`, `templates/` après les passes | propre : l'auto-test n'édite que des copies temporaires |
 | Scènes livrées dans la forme exacte de Save (test `shipped_scenes_are_stored_as_save_writes_them`) | OK après réécriture : ouvrir puis sauver ne réordonne plus rien |
 | Test de fumée du player sur `examples/basic-scene` et sur `templates/empty-3d/project` | 4 contrôles sur 4 chacun |
-| CI du commit `25d3344` (M1) | Windows x64 : succès. macOS : échec à la compilation des tests Swift (un appel de formatage refusé par le Swift du runner). Corrigé depuis, pas encore repassé en CI. |
 
-Tests Rust par crate : `engine-core` 45 (format de scène, commandes, historique, catalogue, écriture atomique, activation des comportements), `engine-runtime` 15 (dont Health : bornes, mort unique, soin, nouvelle vie, invulnérabilité, demandes invalides), `engine-scripting` 7, `engine-editor-api` 12 (caméra, géométrie du picking et des gizmos), `engine-ffi` 6.
+Tests Rust par crate : `engine-core` 48 (format de scène, commandes, historique, catalogue, écriture atomique, activation des comportements), `engine-runtime` 39 (Health ; le personnage dans un vrai monde physique : marche, sprint, diagonale, saut, marches, pentes, murs, capteurs, cadence d'affichage de 20 à 240 Hz ; caméra à la première personne), `engine-scripting` 7, `engine-editor-api` 12 (caméra, géométrie du picking et des gizmos), `engine-ffi` 6.
 
 Tests Swift du pont, contre la vraie bibliothèque Rust : catalogue, édition puis annulation et rétablissement, transaction refusée sans effet, sauvegarde puis réouverture identique, nombres écrits sans bruit (`0.1` reste `0.1`), sélection et outils, 50 éditions puis 50 annulations sans objet en trop.
 
@@ -90,7 +90,11 @@ Shell (M1) :
 37. l'image du jeu vient de la caméra de la scène ; un edit tenté pendant le jeu est refusé avec sa raison ;
 38. Pause fige la simulation et continue de dessiner ; Resume reprend ; Stop rend le viewport et la scène est identique, historique compris ;
 39. Play sans caméra active est refusé avec quoi faire ; 20 cycles Play/Stop sans erreur, mémoire stable ; fermer le projet pendant le jeu arrête le jeu ;
-40. **Export** : `Export Game` sauve la scène, construit une application ; déplacée ailleurs et lancée, elle charge la scène, simule, et porte Health avec la valeur réglée.
+40. **Export** : `Export Game` sauve la scène, construit une application ; déplacée ailleurs et lancée, elle charge la scène, simule, et porte Health avec la valeur réglée ;
+41. **First Person** : un projet créé depuis le template s'ouvre avec son joueur sélectionné ; en Play le jeu prend le clavier et demande le pointeur ;
+42. par de vrais événements envoyés au viewport : W avance à 4 m/s, Maj sprinte à 7 m/s, Espace saute d'environ un mètre et le joueur retombe ;
+43. un clic capture le pointeur et la souris tourne la vue (un quart de tour, puis W part dans la nouvelle direction) ; Échap rend le pointeur et relâche les touches ; Stop le rend aussi ;
+44. une vitesse changée dans l'inspecteur est la vitesse du jeu au Play suivant ; Play est refusé si la cible d'une caméra a été supprimée.
 
 Images produites dans `artifacts/` et regardées : viewport (scène éclairée avec ombres), viewport avec grille, contour de sélection et poignées de déplacement, workspace en sombre et en clair, inspecteur éditable et onglet Assets, Welcome avec l'icône, feuille New Project, Settings, palette.
 
@@ -100,6 +104,7 @@ Images produites dans `artifacts/` et regardées : viewport (scène éclairée a
 | --- | --- | --- |
 | Coût de `tick` sur le thread principal, médiane | 0,9 ms (8 objets), 0,9 à 1,1 ms (1000 cubes) | — |
 | Coût de `tick`, p95 | 1,4 à 1,9 ms | moitié d'une image : 4,2 ms |
+| Coût de `tick` à la dernière passe (B2a) | médiane 2,5 ms, p95 2,9 ms : plus haut que les 0,9 ms habituels, non expliqué, à remesurer Mac au repos | — |
 | Coût de `tick`, pire des 240 dernières images | 1,6 à 6,0 ms | 8,33 ms à 120 Hz |
 | Cadence | 114 à 122 ticks/s sur un écran 120 Hz | — |
 | Un edit de bout en bout, 9 objets | médiane 0,6 ms, pire 1,8 ms | < 100 ms |
@@ -107,7 +112,7 @@ Images produites dans `artifacts/` et regardées : viewport (scène éclairée a
 | Ouverture d'un projet (création de la session) | 38 à 52 ms | — |
 | Créer un projet depuis Empty 3D et l'ouvrir | 420 ms | < 10 s |
 | Première image après l'attache du viewport | 118 à 135 ms | — |
-| Play : du clic à la première image du jeu | 250 à 310 ms | < 1 s |
+| Play : du clic à la première image du jeu | 200 à 310 ms | < 1 s |
 | Export d'un jeu | 240 à 260 ms | — |
 | Jeu exporté (scène d'exemple) | 53 Mio | runtime vide < 30 Mo |
 | `D2O Studio.app` | 134 Mio, dont 53 de runtime | < 100 Mo |
@@ -116,6 +121,8 @@ Images produites dans `artifacts/` et regardées : viewport (scène éclairée a
 **Un edit sur 1000 objets est proche de la limite.** Après chaque commande, le monde est reconstruit en entier depuis le document et Studio relit toute la scène. C'est simple et sûr ; à 1000 objets cela coûte 60 ms. Il faudra ne reconstruire que ce qui a changé avant de viser des scènes plus grandes.
 
 **Thread principal.** Le viewport est en présentation sans synchronisation verticale (`PresentMode::AutoNoVsync`) : la cadence est celle du display link qui appelle `tick`. Avant ce réglage, le p95 était autour de 7 ms.
+
+**Mémoire sur 60 cycles Play/Stop** (auto-test, release) : 787 Mio avant, 815 après 20 cycles, 778 après 40, 805 après 60. Un plateau avec un bruit d'environ 20 Mio, pas une pente : pas de fuite du monde de jeu. Le seuil de 5 % du contrôle est proche de ce bruit et a échoué une fois (754,6 → 796,9).
 
 **Mémoire.** Au repos, Studio ouvert sur l'exemple : 348 Mo à la fin de B1, comme après M1 (343 à 349). Pendant Play, l'auto-test relève un pic de 110 à 200 Mio au-dessus de l'éditeur seul : deux mondes coexistent.
 
@@ -161,7 +168,9 @@ Essais de M1 sur la mémoire, écran intégré seul : ombres de l'éditeur à 10
 12. Déposer un `.glb` du Finder sur l'onglet Assets, puis double-cliquer dessus.
 13. Play (⌘R), Pause, Resume, Stop (⌘.) ; ajouter Health à un objet, le décocher, le recocher ; regarder la valeur « Current » pendant Play.
 14. File > Export Game…, puis double-cliquer sur l'application exportée : elle n'a été lancée que par son binaire, jamais par le Finder.
-15. Laisser le Mac au repos pendant une passe complète de l'auto-test (106 contrôles).
+15. Laisser le Mac au repos pendant une passe complète de l'auto-test.
+16. **First Person** : créer un projet First Person, ⌘R, cliquer dans le viewport pour capturer la souris. Vérifier : le sens vertical de la souris (seul l'horizontal est testé), la fluidité à 120 Hz, ZQSD sur un clavier français, la rampe, la marche, le muret à sauter, la porte. Échap doit rendre le curseur.
+17. Exporter ce projet et le lancer par double-clic : capture de la souris au clic, Échap, puis ⌘Q pour quitter.
 
 ## Anomalies et limites connues
 
@@ -180,14 +189,17 @@ Essais de M1 sur la mémoire, écran intégré seul : ombres de l'éditeur à 10
 - **Pas de sauvegarde automatique de récupération** ni de restauration après crash.
 - **Play sur une grande scène** : non mesuré. Les contrôles de Play ne tournent que sur l'exemple.
 - **Health** : la documentation du comportement est dans `docs/behaviors/health.md`. Les versions de composants sont déclarées, aucun code de migration n'existe encore.
-- **Play** : aucune entrée de jeu (clavier, souris) n'est transmise au jeu ; c'est l'objet de B2. Le jeu se regarde, il ne se joue pas encore.
-- **Health** est le seul comportement. Ses événements et actions sont déclarés dans le registre mais ne se relient pas encore dans Studio (B3) : rien dans un jeu ne peut encore lui infliger de dégâts. Le système de dégâts est testé au niveau du moteur.
+- **Entrées** : clavier et souris seulement. La table des touches n'est pas modifiable dans Studio. Pas de manette. Le chemin des entrées par l'ABI n'est couvert que par l'auto-test local, pas par la CI.
+- **Personnage** : pas d'accroupissement, pas de plateformes mobiles, pas de réapparition après une chute (Kill Zone et Checkpoint arrivent avec le template Third Person).
+- **Saccade du personnage, corrigée.** Deux passes d'auto-test avaient lu des vitesses anormales (3,10 m/s en sprint, 0,81 m/s en marche). Cause trouvée : au sol, le moteur poussait légèrement vers le bas à chaque pas, et le contrôleur physique perdait alors un pas entier de déplacement, deux à quatre fois en cinq secondes. La poussée est supprimée ; un test vérifie cinq secondes de marche sans aucun pas perdu, à quatre cadences d'affichage. Le saut lu à 0,76 m dans une passe debug n'est pas expliqué par ce défaut et n'a pas été reproduit.
+- **Comportements** : Health, Character Motor, Player Input, First Person Camera. Fiches dans `docs/behaviors/`.
+- **Health** est isolé. Ses événements et actions sont déclarés dans le registre mais ne se relient pas encore dans Studio (B3) : rien dans un jeu ne peut encore lui infliger de dégâts. Le système de dégâts est testé au niveau du moteur.
 - **Un seul exemplaire d'un comportement par objet.**
 - **Export** : signature ad hoc, valable sur ce Mac seulement. Pas de Developer ID, pas de notarisation, pas d'icône ni de réglages de fenêtre pour le jeu.
 - **Taille** : Studio pèse 134 Mio et un jeu exporté 53 Mio, au-dessus des cibles.
 - **Capture noire quand la fenêtre est masquée.** Si Studio passe en arrière-plan pendant l'auto-test, macOS ne présente plus d'image et les captures du viewport sont noires. Vérifié sur sept captures : toutes les noires ont été prises fenêtre masquée et Studio inactif, toutes les bonnes fenêtre visible. Ce n'est pas une régression du rendu, mais l'auto-test ne se valide que sur un Mac laissé au repos.
 - **Textes non localisables** : chaînes en dur, en anglais.
-- **Templates** : seul Empty 3D est disponible. First Person, Third Person et Top Down sont déclarés « Coming Soon » tant qu'ils n'existent pas, comme Platformer et Isometric. Pas encore d'aperçu : la fenêtre en grille reste à faire, la feuille actuelle liste les templates disponibles.
+- **Templates** : Empty 3D et First Person sont disponibles. Third Person et Top Down sont déclarés « Coming Soon » tant qu'ils n'existent pas, comme Platformer et Isometric. First Person a son aperçu, rendu depuis sa scène ; la fenêtre en grille qui l'affichera reste à faire, la feuille actuelle liste les templates disponibles.
 - **Pas de fichier LICENSE à la racine du dépôt**, alors que `Cargo.toml` déclare MIT. Chaque template embarque sa licence.
 - **Une fenêtre entièrement masquée n'est pas dessinée**, et une capture demandée à ce moment-là est noire.
 - La VM de scripts n'est reliée à aucun objet. Elle n'est pas un bac à sable de sécurité.
@@ -195,4 +207,4 @@ Essais de M1 sur la mémoire, écran intégré seul : ombres de l'éditeur à 10
 
 ## Prochaine tâche
 
-B2 : entrées de jeu, Character Motor, Player Input, caméras, et les templates First Person, Third Person et Top Down. À démarrer après validation de B1.
+Validation du template First Person par l'utilisateur, puis B2b : Third Person, Top Down, Kill Zone et Checkpoint, fenêtre New Project en grille.

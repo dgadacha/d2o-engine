@@ -3,7 +3,7 @@ import Foundation
 /// The engine's description of the built-in components
 /// (crates/engine-core/src/catalog.rs). The inspector is built from it.
 public struct ComponentCatalog: Decodable, Equatable, Sendable {
-    public static let supportedVersion = 2
+    public static let supportedVersion = 3
 
     public let version: Int
     public let components: [ComponentInfo]
@@ -133,6 +133,8 @@ public struct FieldInfo: Decodable, Equatable, Identifiable, Sendable {
         case choice([ChoiceOption])
         case mesh(primitives: [ChoiceOption])
         case variant([VariantOption])
+        /// Another object of the scene, stored as its id or null.
+        case object(required: Bool)
         /// A kind this version of Studio does not know: shown read-only.
         case unknown(String)
     }
@@ -144,7 +146,7 @@ public struct FieldInfo: Decodable, Equatable, Identifiable, Sendable {
     public var id: String { path.joined(separator: ".") }
 
     private enum Key: String, CodingKey {
-        case path, label, kind, unit, min, alpha, options, primitives
+        case path, label, kind, unit, min, alpha, options, primitives, required
     }
 
     public init(path: [String], label: String, kind: Kind) {
@@ -171,6 +173,7 @@ public struct FieldInfo: Decodable, Equatable, Identifiable, Sendable {
         case "choice": kind = .choice(try container.decode([ChoiceOption].self, forKey: .options))
         case "mesh": kind = .mesh(primitives: try container.decode([ChoiceOption].self, forKey: .primitives))
         case "variant": kind = .variant(try container.decode([VariantOption].self, forKey: .options))
+        case "object": kind = .object(required: try container.decodeIfPresent(Bool.self, forKey: .required) ?? false)
         default: kind = .unknown(name)
         }
     }

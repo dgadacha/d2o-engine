@@ -23,7 +23,7 @@ extern "C" {
 #endif
 
 /* Bumped on any incompatible change of this file. */
-#define D2O_ABI_VERSION 4u
+#define D2O_ABI_VERSION 5u
 
 typedef enum D2OStatus {
     D2O_OK = 0,
@@ -90,7 +90,7 @@ typedef struct D2OEditorState {
     uint32_t grid;
     uint32_t hovered_axis;       /* gizmo handle under the pointer: 0 none, 1 X, 2 Y, 3 Z */
     uint32_t play;               /* D2OPlayState */
-    uint32_t reserved;           /* padding, always 0 */
+    uint32_t wants_pointer;      /* the running game wants the pointer hidden and locked */
 } D2OEditorState;
 
 /* Editor camera: orbit around `pivot`, angles in radians, distance in meters. */
@@ -193,7 +193,22 @@ int32_t d2o_play_set_paused(D2OSession *session, uint32_t paused);
  * "{}" when the game is not running. Free with d2o_string_free. */
 int32_t d2o_play_values_json(D2OSession *session, char **out_json);
 
-/* Built-in components: {"version": 2, "components": [...]}, with defaults and
+/* Input of the running game. These do nothing when the game is not running.
+ *
+ * mac_key is the macOS virtual key code (NSEvent.keyCode): a position on the
+ * keyboard, not a letter. Send key down and key up once each, never the
+ * repeats. Modifier keys (Shift, Control) come from flagsChanged. */
+int32_t d2o_game_key(D2OSession *session, uint32_t mac_key, uint32_t pressed);
+/* Relative mouse movement in points, sent while the pointer is captured. */
+int32_t d2o_game_mouse_motion(D2OSession *session, float dx, float dy);
+/* Tells the game the host hides the pointer and sends relative movement.
+ * Until then the game ignores mouse movement. */
+int32_t d2o_game_set_pointer_captured(D2OSession *session, uint32_t captured);
+/* The game lost the keyboard: releases every key and the pointer. Call it
+ * when the viewport loses the focus, on Escape, and before leaving. */
+int32_t d2o_game_release_input(D2OSession *session);
+
+/* Built-in components: {"version": 3, "components": [...]}, with defaults and
  * the description of every property. Needs no session. Free with d2o_string_free. */
 int32_t d2o_catalog_json(char **out_json);
 

@@ -303,6 +303,115 @@ impl ComponentData for HealthData {
     }
 }
 
+/// Moves an object like a character: it walks on the ground, climbs slopes
+/// and steps, is stopped by walls, falls and jumps. It does what it is asked
+/// through a move intent; it never reads the keyboard itself.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CharacterMotorData {
+    /// Walking speed in m/s.
+    pub speed: f32,
+    /// Speed while sprinting, in m/s.
+    pub sprint_speed: f32,
+    /// How fast the speed changes, in m/s².
+    pub acceleration: f32,
+    /// Downward acceleration in m/s².
+    pub gravity: f32,
+    /// Upward speed given by a jump, in m/s. 0 disables jumping.
+    pub jump_speed: f32,
+    /// Tallest step climbed without jumping, in meters.
+    pub step_height: f32,
+    /// Steepest slope climbed, in radians.
+    pub slope_limit: f32,
+}
+
+impl Default for CharacterMotorData {
+    fn default() -> Self {
+        Self {
+            speed: 5.0,
+            sprint_speed: 8.0,
+            acceleration: 25.0,
+            gravity: 9.81,
+            jump_speed: 5.0,
+            step_height: 0.25,
+            slope_limit: 45.0_f32.to_radians(),
+        }
+    }
+}
+
+impl ComponentData for CharacterMotorData {
+    const NAME: &'static str = "CharacterMotor";
+
+    fn validate(&self) -> Result<(), String> {
+        for (label, value) in [
+            ("speed", self.speed),
+            ("sprintSpeed", self.sprint_speed),
+            ("jumpSpeed", self.jump_speed),
+            ("stepHeight", self.step_height),
+        ] {
+            if !(value.is_finite() && value >= 0.0) {
+                return Err(format!("{label} must be 0 or more"));
+            }
+        }
+        positive("acceleration", self.acceleration)?;
+        positive("gravity", self.gravity)?;
+        if !(self.slope_limit.is_finite() && (0.0..=1.55).contains(&self.slope_limit)) {
+            return Err("slopeLimit must be between 0 and 89 degrees".into());
+        }
+        Ok(())
+    }
+}
+
+/// Turns the player's actions (move, jump, sprint) into a move intent for
+/// the Character Motor of the same object. It has no settings of its own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlayerInputData {}
+
+impl ComponentData for PlayerInputData {
+    const NAME: &'static str = "PlayerInput";
+}
+
+/// A camera at the eyes of a target object, turned with the mouse.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FirstPersonCameraData {
+    /// The object the camera rides, usually the player.
+    pub target: Option<uuid::Uuid>,
+    /// Height of the eyes above the feet of the target, in meters.
+    pub eye_height: f32,
+    /// Multiplies how far the view turns for a given mouse movement.
+    pub sensitivity: f32,
+    /// How far up and down the view can turn, in radians.
+    pub pitch_limit: f32,
+}
+
+impl Default for FirstPersonCameraData {
+    fn default() -> Self {
+        Self {
+            target: None,
+            eye_height: 1.65,
+            sensitivity: 1.0,
+            pitch_limit: 85.0_f32.to_radians(),
+        }
+    }
+}
+
+impl ComponentData for FirstPersonCameraData {
+    const NAME: &'static str = "FirstPersonCamera";
+
+    fn validate(&self) -> Result<(), String> {
+        if !(self.eye_height.is_finite() && self.eye_height >= 0.0) {
+            return Err("eyeHeight must be 0 or more".into());
+        }
+        positive("sensitivity", self.sensitivity)?;
+        if !(self.pitch_limit.is_finite() && (0.0..=1.55).contains(&self.pitch_limit)) {
+            return Err("pitchLimit must be between 0 and 89 degrees".into());
+        }
+        Ok(())
+    }
+}
+
 /// Validates the JSON of a built-in component. Unknown names are accepted:
 /// they belong to a newer engine or to a plugin and must be preserved.
 pub fn validate_component(name: &str, value: &serde_json::Value) -> Result<(), String> {
@@ -318,6 +427,9 @@ pub fn validate_component(name: &str, value: &serde_json::Value) -> Result<(), S
     }
     match name {
         HealthData::NAME => check::<HealthData>(value),
+        CharacterMotorData::NAME => check::<CharacterMotorData>(value),
+        PlayerInputData::NAME => check::<PlayerInputData>(value),
+        FirstPersonCameraData::NAME => check::<FirstPersonCameraData>(value),
         TransformData::NAME => check::<TransformData>(value),
         MeshRendererData::NAME => check::<MeshRendererData>(value),
         CameraData::NAME => check::<CameraData>(value),

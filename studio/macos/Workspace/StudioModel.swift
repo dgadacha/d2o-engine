@@ -17,6 +17,8 @@ final class StudioModel: ObservableObject {
         var space = EditorSpace.world
         var grid = true
         var play = PlayState.stopped
+        /// The running game wants the pointer hidden and locked.
+        var wantsPointer = false
 
         var isPlaying: Bool { play != .stopped }
     }
@@ -137,7 +139,7 @@ final class StudioModel: ObservableObject {
         }
         let flags = EditFlags(
             modified: state.modified, canUndo: state.canUndo, canRedo: state.canRedo, tool: state.tool,
-            space: state.space, grid: state.grid, play: state.play)
+            space: state.space, grid: state.grid, play: state.play, wantsPointer: state.wantsPointer)
         if flags != edit { edit = flags }
         if !flags.isPlaying, !live.values.isEmpty { live.values = [:] }
     }
@@ -295,6 +297,8 @@ final class StudioModel: ObservableObject {
             }
             poll()
             live.read(from: session)
+            // The keyboard goes to the game.
+            viewport?.window?.makeFirstResponder(viewport)
             return true
         } catch {
             onEditError?(String(describing: error))
@@ -305,6 +309,7 @@ final class StudioModel: ObservableObject {
 
     func pause() {
         guard let session, edit.play == .playing else { return }
+        viewport?.releasePointer()
         try? session.setPaused(true)
         poll()
     }
@@ -312,6 +317,7 @@ final class StudioModel: ObservableObject {
     /// Ends the game. The scene is exactly as it was when Play was pressed.
     func stop() {
         guard let session, edit.isPlaying else { return }
+        viewport?.releasePointer()
         do {
             try session.stop()
         } catch {

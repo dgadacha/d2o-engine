@@ -76,6 +76,8 @@ public struct EditorState: Equatable, Sendable {
     /// Gizmo handle under the pointer: 0 for X, 1 for Y, 2 for Z.
     public var hoveredAxis: Int?
     public var play: PlayState
+    /// The running game wants the pointer hidden and locked.
+    public var wantsPointer: Bool
 }
 
 public struct CameraState: Equatable {
@@ -200,7 +202,8 @@ public final class EngineSession {
             dragging: raw.dragging != 0,
             grid: raw.grid != 0,
             hoveredAxis: raw.hovered_axis == 0 ? nil : Int(raw.hovered_axis) - 1,
-            play: PlayState(rawValue: raw.play) ?? .stopped)
+            play: PlayState(rawValue: raw.play) ?? .stopped,
+            wantsPointer: raw.wants_pointer != 0)
     }
 
     /// Runs commands as one undoable step (see `d2o_scene_execute`). Returns
@@ -274,6 +277,25 @@ public final class EngineSession {
 
     public func setPaused(_ paused: Bool) throws {
         try Self.check(d2o_play_set_paused(handle, paused ? 1 : 0))
+    }
+
+    /// A key went down or up while the game runs. `keyCode` is `NSEvent.keyCode`.
+    public func gameKey(_ keyCode: UInt16, pressed: Bool) throws {
+        try Self.check(d2o_game_key(handle, UInt32(keyCode), pressed ? 1 : 0))
+    }
+
+    /// Relative mouse movement in points, while the pointer is captured.
+    public func gameMouseMotion(dx: Float, dy: Float) throws {
+        try Self.check(d2o_game_mouse_motion(handle, dx, dy))
+    }
+
+    public func setPointerCaptured(_ captured: Bool) throws {
+        try Self.check(d2o_game_set_pointer_captured(handle, captured ? 1 : 0))
+    }
+
+    /// The game lost the keyboard: releases every key and the pointer.
+    public func releaseGameInput() throws {
+        try Self.check(d2o_game_release_input(handle))
     }
 
     /// Values of the running game, by object id then component name, as JSON.

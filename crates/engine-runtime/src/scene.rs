@@ -9,12 +9,14 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 use engine_core::components::{
-    BodyKind, CameraData, ColliderData, ColliderShape, DirectionalLightData, HealthData,
-    MeshRendererData, MeshSource, PrimitiveShape, RigidBodyData, TransformData,
+    BodyKind, CameraData, CharacterMotorData, ColliderData, ColliderShape, DirectionalLightData,
+    FirstPersonCameraData, HealthData, MeshRendererData, MeshSource, PlayerInputData,
+    PrimitiveShape, RigidBodyData, TransformData,
 };
 use engine_core::scene::describe;
 
-use crate::behaviors::Health;
+use crate::behaviors::motor::controller_bundle;
+use crate::behaviors::{CharacterMotor, FirstPersonCamera, Health, PlayerInput};
 use engine_core::{ProjectFile, SceneFile, Uuid, io};
 
 /// Stable id of a scene object, the same as in the scene file.
@@ -236,7 +238,43 @@ pub fn spawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
         if let Some(health) = object.enabled_component::<HealthData>() {
             world.entity_mut(entity).insert(Health::new(&health));
         }
-        if let Some(body) = object.component::<RigidBodyData>() {
+        // The motor owns the body of its object: a Rigid Body next to it is ignored.
+        let motor = object.enabled_component::<CharacterMotorData>();
+        if let Some(motor) = &motor {
+            let mut entity = world.entity_mut(entity);
+            entity.insert((CharacterMotor::new(motor), controller_bundle(motor)));
+            if object.enabled_component::<PlayerInputData>().is_some() {
+                entity.insert(PlayerInput);
+            }
+            if !active {
+                entity.insert(RigidBodyDisabled);
+            }
+        }
+        if let Some(view) = object.enabled_component::<FirstPersonCameraData>() {
+            // The eye height is measured from the feet of the target: half
+            // the height of its collider under its origin.
+            let target = view.target.and_then(|id| scene.object(id));
+            let feet = target
+                .and_then(|target| target.component::<ColliderData>())
+                .map_or(0.0, |collider| half_height(collider.shape));
+            let yaw = target
+                .and_then(|target| target.component::<TransformData>())
+                .map_or(0.0, |transform| {
+                    Quat::from_array(transform.rotation)
+                        .normalize()
+                        .to_euler(EulerRot::YXZ)
+                        .0
+                });
+            let target = view
+                .target
+                .and_then(|id| world.resource::<ObjectIndex>().get(id));
+            world
+                .entity_mut(entity)
+                .insert(FirstPersonCamera::new(&view, target, feet, yaw));
+        }
+        if motor.is_none()
+            && let Some(body) = object.component::<RigidBodyData>()
+        {
             let mut entity = world.entity_mut(entity);
             entity.insert((
                 match body.kind {
@@ -277,6 +315,15 @@ pub fn to_transform(data: &TransformData) -> Transform {
         translation: Vec3::from_array(data.position),
         rotation: Quat::from_array(data.rotation).normalize(),
         scale: Vec3::from_array(data.scale),
+    }
+}
+
+/// Half the height of a collider shape along Y.
+fn half_height(shape: ColliderShape) -> f32 {
+    match shape {
+        ColliderShape::Box { size } => size[1] / 2.0,
+        ColliderShape::Sphere { radius } => radius,
+        ColliderShape::Capsule { height, .. } => height / 2.0,
     }
 }
 

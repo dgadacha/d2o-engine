@@ -26,6 +26,7 @@ final class MetalViewportView: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .duringViewResize
+        observeFocusLoss()
     }
 
     @available(*, unavailable)
@@ -117,6 +118,7 @@ final class MetalViewportView: NSView {
 
     /// Stops drawing. When this returns the engine no longer references the view.
     func detach() {
+        releasePointer()
         displayLink?.invalidate()
         displayLink = nil
         guard attachedSize != nil else { return }
@@ -157,6 +159,12 @@ final class MetalViewportView: NSView {
 
     private func report(_ error: Error) {
         let message = String(describing: error)
+        // The engine stopped: never leave the pointer hidden and locked.
+        if isPointerCaptured {
+            isPointerCaptured = false
+            CGAssociateMouseAndMouseCursorPosition(1)
+            NSCursor.unhide()
+        }
         lastError = message
         displayLink?.invalidate()
         displayLink = nil
@@ -190,14 +198,31 @@ final class MetalViewportView: NSView {
                 rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
     }
 
-    override func mouseMoved(with event: NSEvent) { forwardPosition(event) }
+    override func mouseMoved(with event: NSEvent) {
+        if isPointerCaptured {
+            send { try session.gameMouseMotion(dx: Float(event.deltaX), dy: Float(event.deltaY)) }
+        } else {
+            forwardPosition(event)
+        }
+    }
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        if isPlaying {
+            // A click in the game takes the pointer when the game wants it.
+            if model?.edit.wantsPointer == true { capturePointer() }
+            return
+        }
         forwardButton(.primary, pressed: true, event)
     }
     override func mouseUp(with event: NSEvent) { forwardButton(.primary, pressed: false, event) }
-    override func mouseDragged(with event: NSEvent) { forwardPosition(event) }
+    override func mouseDragged(with event: NSEvent) {
+        if isPointerCaptured {
+            send { try session.gameMouseMotion(dx: Float(event.deltaX), dy: Float(event.deltaY)) }
+        } else {
+            forwardPosition(event)
+        }
+    }
 
     override func rightMouseDown(with event: NSEvent) { forwardButton(.secondary, pressed: true, event) }
     override func rightMouseUp(with event: NSEvent) { forwardButton(.secondary, pressed: false, event) }
@@ -224,7 +249,98 @@ final class MetalViewportView: NSView {
         "q": "tool.select", "w": "tool.move", "e": "tool.rotate", "r": "tool.scale", "f": "object.focus",
     ]
 
+    /// True while the game runs: keys and mouse go to it, not to the tools.
+    private var isPlaying: Bool { model?.edit.isPlaying == true }
+
+    /// The pointer is hidden and the game receives relative mouse movement.
+    private(set) var isPointerCaptured = false
+
+    /// Hides and locks the pointer for the game. Escape, Stop, Pause or
+    /// leaving the viewport give it back: it is never kept.
+    func capturePointer() {
+        guard !isPointerCaptured, isPlaying else { return }
+        isPointerCaptured = true
+        CGAssociateMouseAndMouseCursorPosition(0)
+        NSCursor.hide()
+        try? session.setPointerCaptured(true)
+    }
+
+    /// Gives the pointer back and releases every key held in the game.
+    func releasePointer() {
+        if isPointerCaptured {
+            isPointerCaptured = false
+            CGAssociateMouseAndMouseCursorPosition(1)
+            NSCursor.unhide()
+        }
+        heldModifiers = []
+        guard session.isOpen else { return }
+        try? session.releaseGameInput()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        releasePointer()
+        return super.resignFirstResponder()
+    }
+
+    private func observeFocusLoss() {
+        let center = NotificationCenter.default
+        center.addObserver(
+            self, selector: #selector(windowLostKeyboard(_:)), name: NSWindow.didResignKeyNotification, object: nil)
+        center.addObserver(
+            self, selector: #selector(studioWentToBackground(_:)), name: NSApplication.didResignActiveNotification,
+            object: nil)
+    }
+
+    @objc private func windowLostKeyboard(_ note: Notification) {
+        // Only the window of this viewport: another window resigning does not concern the game.
+        if (note.object as? NSWindow) === window { releasePointer() }
+    }
+
+    @objc private func studioWentToBackground(_ note: Notification) {
+        releasePointer()
+    }
+
+    private var heldModifiers: Set<UInt16> = []
+
+    /// Key codes of the modifier keys and the flag each one sets.
+    private static let modifierKeys: [(code: UInt16, flag: NSEvent.ModifierFlags)] = [
+        (56, .shift), (60, .shift), (59, .control), (62, .control), (58, .option), (61, .option),
+    ]
+
+    /// Shift and Control do not send key events: their state comes here.
+    override func flagsChanged(with event: NSEvent) {
+        guard isPlaying else {
+            super.flagsChanged(with: event)
+            return
+        }
+        guard let entry = Self.modifierKeys.first(where: { $0.code == event.keyCode }) else { return }
+        // The flag tells whether a key of that kind is down; this key
+        // changed, so it went down if it was not held, up otherwise.
+        let pressed = event.modifierFlags.contains(entry.flag) && !heldModifiers.contains(entry.code)
+        if pressed { heldModifiers.insert(entry.code) } else { heldModifiers.remove(entry.code) }
+        send { try session.gameKey(entry.code, pressed: pressed) }
+    }
+
+    override func keyUp(with event: NSEvent) {
+        guard isPlaying else {
+            super.keyUp(with: event)
+            return
+        }
+        send { try session.gameKey(event.keyCode, pressed: false) }
+    }
+
     override func keyDown(with event: NSEvent) {
+        if isPlaying {
+            // Shortcuts with Command stay with the menus (Stop is ⌘.).
+            if event.modifierFlags.contains(.command) {
+                super.keyDown(with: event)
+            } else if event.keyCode == 53 {
+                releasePointer()  // Escape gives the pointer back
+            } else if !event.isARepeat {
+                send { try session.gameKey(event.keyCode, pressed: true) }
+            }
+            return
+        }
         let modifiers = event.modifierFlags.intersection([.command, .option, .control])
         guard modifiers.isEmpty, let commands else {
             super.keyDown(with: event)

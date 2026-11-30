@@ -50,3 +50,15 @@ Game.app/Contents/
 
 - `D2O Studio.app` passe de 76 à 134 Mio : le runtime en pèse 53. La cible de 100 Mo est dépassée.
 - Un jeu exporté vide pèse 53 Mio, pour une cible « ambitieuse » de 30 Mo.
+
+## Mise à jour du 2026-11-30 — entrées de jeu et premier contrôleur (B2a)
+
+- **Un seul chemin d'entrée.** Les comportements lisent les ressources d'entrée de Bevy. Dans un jeu exporté la fenêtre les remplit ; dans Studio, l'ABI (version 5) y écrit les mêmes messages clavier et souris ; les tests font pareil.
+- **Touches par position.** Studio envoie le code de touche physique de macOS. W A S D et Z Q S D sont les mêmes codes. Maj et Contrôle arrivent par les changements de modificateurs, pas par des événements de touche ; les répétitions ne sont pas envoyées.
+- **Capture du pointeur.** Un comportement la demande (la caméra à la première personne), l'hôte l'accorde. Dans Studio : un clic dans le viewport pendant Play. Rendue par Échap, Stop, Pause, perte du focus, changement d'application, fermeture, erreur du moteur. Tant qu'elle n'est pas accordée, la souris ne tourne pas la vue.
+- **Intention, pas déplacement.** Player Input écrit une intention (direction, sprint, saut). Character Motor est le seul à déplacer l'objet, par le contrôleur de personnage de Rapier, au pas fixe. Une IA écrira la même intention.
+- **Image et pas fixe.** L'intention est lue avant les pas de simulation de l'image ; un saut reste valable 0,15 s pour ne pas se perdre entre deux pas ; entre deux pas l'objet est dessiné à une position intermédiaire, remise à la position exacte avant chaque pas. Vérifié de 20 à 240 images par seconde : même hauteur de saut, même vitesse, même position finale.
+- **Le moteur garde la vitesse demandée contre un obstacle.** La réduire à la vitesse atteinte empêchait de franchir le bord d'une marche. La vitesse affichée est celle réellement atteinte.
+- **Références d'objets.** Nouveau type de propriété dans le catalogue. Une référence interne à un groupe dupliqué suit la copie. Une cible supprimée ne rend pas la scène invalide : l'inspecteur la montre manquante et Play est refusé avec un message.
+- **Conflits.** Le catalogue déclare les composants qui ne cohabitent pas (Character Motor et Rigid Body) ; l'ajout est refusé avec la marche à suivre.
+- **Pas de poussée vers le bas au sol.** Le maintien au sol dans les pentes et les marches est laissé au contrôleur (`snap_to_ground`). Une poussée supplémentaire lui faisait perdre un pas de déplacement de temps en temps.

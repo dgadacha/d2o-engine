@@ -284,7 +284,13 @@ final class StudioController {
         guard confirmLosingChanges() else { return }
         let url = try ProjectCreator.create(name: name, in: parent, from: template)
         defaults.set(parent.path, forKey: "lastProjectLocation")
-        openProject(at: url, changesAlreadySettled: true)
+        guard openProject(at: url, changesAlreadySettled: true) else { return }
+        // Start on the player when the template has one: it is what the user
+        // will want to look at and tune first.
+        if let player = model.snapshot?.scene.objects.first(where: { $0.components["PlayerInput"] != nil }) {
+            model.select(ordered: [player.id])
+            model.focusSelection()
+        }
     }
 
     var defaultProjectLocation: URL {

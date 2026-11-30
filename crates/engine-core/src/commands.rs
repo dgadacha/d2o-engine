@@ -223,10 +223,19 @@ impl SceneFile {
                     let names: HashSet<&str> =
                         self.objects.iter().map(|o| o.name.as_str()).collect();
                     let root_name = self.object(root).map(|o| next_name(&o.name, &names));
+                    // A reference to an object inside the copied group follows
+                    // the copy; a reference to anything outside stays.
+                    let renamed: BTreeMap<String, String> = new_ids
+                        .iter()
+                        .map(|(old, new)| (old.to_string(), new.to_string()))
+                        .collect();
                     let copies: Vec<SceneObject> = originals
                         .iter()
                         .map(|original| {
                             let mut copy = original.clone();
+                            for data in copy.components.values_mut() {
+                                remap_ids(data, &renamed);
+                            }
                             copy.id = new_ids[&original.id];
                             if original.id == root {
                                 copy.name = root_name.clone().unwrap_or_default();
@@ -354,6 +363,23 @@ impl SceneFile {
                 if object.components.contains_key(component) {
                     return Err(format!("the object already has a {component} component"));
                 }
+                // Two components that both want to move the object, for example.
+                for other in object.components.keys() {
+                    let clash = info.is_some_and(|info| info.conflicts.contains(&other.as_str()))
+                        || catalog::component(other)
+                            .is_some_and(|theirs| theirs.conflicts.contains(&component.as_str()));
+                    if clash {
+                        let title = |name: &str| {
+                            catalog::component(name).map_or(name.to_owned(), |i| i.title.to_owned())
+                        };
+                        return Err(format!(
+                            "{} and {} cannot be on the same object: remove {} first.",
+                            title(component),
+                            title(other),
+                            title(other)
+                        ));
+                    }
+                }
                 let data = match (value, info) {
                     (Some(value), _) => value.clone(),
                     (None, Some(info)) => info.default.clone(),
@@ -394,6 +420,22 @@ impl SceneFile {
             }
         }
         Ok(())
+    }
+}
+
+/// Replaces every text that is one of the given ids by its new id.
+fn remap_ids(value: &mut Value, renamed: &BTreeMap<String, String>) {
+    match value {
+        Value::String(text) => {
+            if let Some(new) = renamed.get(text.as_str()) {
+                *text = new.clone();
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| remap_ids(item, renamed)),
+        Value::Object(fields) => fields
+            .values_mut()
+            .for_each(|item| remap_ids(item, renamed)),
+        _ => {}
     }
 }
 
@@ -1101,5 +1143,150 @@ mod tests {
         assert!(run(&with_health, set("initial", json!(0))).is_err());
         assert!(run(&with_health, set("max", json!(0))).is_err());
         assert!(run(&with_health, set("invulnerability", json!(-1))).is_err());
+    }
+
+    #[test]
+    fn duplicating_a_group_keeps_its_inner_references_and_leaves_outer_ones() {
+        let s = scene();
+        // The camera (2) looks at its parent rig (1) and at the crate (3), outside the group.
+        let (linked, _) = s
+            .transact(&[
+                SceneCommand::AddComponent {
+                    id: id(2),
+                    component: "FirstPersonCamera".into(),
+                    value: None,
+                },
+                SceneCommand::SetProperty {
+                    id: id(2),
+                    component: "FirstPersonCamera".into(),
+                    path: vec!["target".into()],
+                    value: json!(id(1)),
+                },
+                SceneCommand::AddComponent {
+                    id: id(2),
+                    component: "Note".into(),
+                    value: Some(json!({"watches": [id(3)]})),
+                },
+            ])
+            .unwrap();
+        let (copied, outcome) =
+            run(&linked, SceneCommand::DuplicateObjects { ids: vec![id(1)] }).unwrap();
+        let new_rig = outcome.created[0];
+        let new_camera = copied
+            .objects
+            .iter()
+            .find(|o| o.parent == Some(new_rig))
+            .unwrap();
+        assert_eq!(
+            new_camera.components["FirstPersonCamera"]["target"],
+            json!(new_rig)
+        );
+        assert_eq!(new_camera.components["Note"]["watches"], json!([id(3)]));
+        // The original is untouched.
+        assert_eq!(
+            copied.object(id(2)).unwrap().components["FirstPersonCamera"]["target"],
+            json!(id(1))
+        );
+    }
+
+    #[test]
+    fn conflicting_components_are_refused_both_ways() {
+        let s = scene();
+        let (with_motor, _) = run(
+            &s,
+            SceneCommand::AddComponent {
+                id: id(4),
+                component: "CharacterMotor".into(),
+                value: None,
+            },
+        )
+        .unwrap();
+        assert!(
+            with_motor.object(id(4)).unwrap().has::<ColliderData>(),
+            "the collider comes along"
+        );
+        let error = run(
+            &with_motor,
+            SceneCommand::AddComponent {
+                id: id(4),
+                component: "RigidBody".into(),
+                value: None,
+            },
+        )
+        .unwrap_err();
+        assert!(error.contains("cannot be on the same object"), "{error}");
+
+        let (with_body, _) = run(
+            &s,
+            SceneCommand::AddComponent {
+                id: id(4),
+                component: "RigidBody".into(),
+                value: None,
+            },
+        )
+        .unwrap();
+        let error = run(
+            &with_body,
+            SceneCommand::AddComponent {
+                id: id(4),
+                component: "CharacterMotor".into(),
+                value: None,
+            },
+        )
+        .unwrap_err();
+        assert!(error.contains("remove Rigid Body first"), "{error}");
+    }
+
+    #[test]
+    fn broken_references_are_named_for_the_user() {
+        let s = scene();
+        let add = |target: Value| {
+            s.transact(&[
+                SceneCommand::AddComponent {
+                    id: id(2),
+                    component: "FirstPersonCamera".into(),
+                    value: None,
+                },
+                SceneCommand::SetProperty {
+                    id: id(2),
+                    component: "FirstPersonCamera".into(),
+                    path: vec!["target".into()],
+                    value: target,
+                },
+            ])
+            .unwrap()
+            .0
+        };
+        assert_eq!(catalog::broken_references(&s), Vec::<String>::new());
+        let empty = catalog::broken_references(&add(Value::Null));
+        assert!(
+            empty[0].contains("First Person Camera of “Camera” has no Target"),
+            "{empty:?}"
+        );
+        let (gone, _) = run(
+            &add(json!(id(3))),
+            SceneCommand::DeleteObjects { ids: vec![id(3)] },
+        )
+        .unwrap();
+        gone.validate()
+            .expect("a dangling reference does not make the scene invalid");
+        let dangling = catalog::broken_references(&gone);
+        assert!(dangling[0].contains("was deleted"), "{dangling:?}");
+        assert_eq!(
+            catalog::broken_references(&add(json!(id(1)))),
+            Vec::<String>::new()
+        );
+        // A switched-off behavior is not checked.
+        let (off, _) = run(
+            &add(Value::Null),
+            SceneCommand::SetProperty {
+                id: id(2),
+                component: "FirstPersonCamera".into(),
+                path: vec!["enabled".into()],
+                value: json!(false),
+            },
+        )
+        .unwrap();
+        assert_eq!(catalog::broken_references(&off), Vec::<String>::new());
     }
 }

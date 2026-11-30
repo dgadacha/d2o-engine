@@ -32,3 +32,9 @@ Each folder is one template of the New Project window.
 Paths are relative and stay inside the template. A template is data: the engine has no code that knows a template by name. Studio validates every template at launch and leaves out the ones that fail, with the reason in its log.
 
 Scenes are stored exactly as Save writes them (`cargo test -p engine-core shipped`).
+
+## Scènes des templates de gameplay
+
+`tools/gen_templates.py` écrit les scènes de First Person (et des suivants) : ce sont des données, faites des composants génériques du moteur, avec des identifiants dérivés des noms pour que le script redonne les mêmes fichiers. Après l'avoir lancé, remettre les scènes en forme canonique avec `D2O_REWRITE_SCENES=1 cargo test -p engine-core shipped`.
+
+L'aperçu d'un template est une image de sa vraie scène : `cargo run -p player -- --project templates/<id>/project --smoke-frames 120 --screenshot <fichier>`, réduite à 640 × 360.

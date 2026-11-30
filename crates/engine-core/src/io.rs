@@ -135,6 +135,7 @@ mod tests {
         for path in [
             "examples/basic-scene/scenes/Main.scene.json",
             "templates/empty-3d/project/scenes/Main.scene.json",
+            "templates/first-person/project/scenes/Main.scene.json",
             "benchmarks/cubes-1000/scenes/Main.scene.json",
         ] {
             let path = root.join(path);

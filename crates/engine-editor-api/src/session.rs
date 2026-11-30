@@ -19,6 +19,7 @@ use bevy::window::{
 use engine_core::commands::{Outcome, SceneCommand};
 use engine_core::components::{CameraData, ComponentData, TransformData};
 use engine_core::{ProjectFile, SceneEditor, Uuid, io};
+use engine_runtime::behaviors::PointerCapture;
 use engine_runtime::{
     BehaviorsPlugin, ObjectId, ObjectIndex, SceneDocument, ScenePlugin, SceneState,
     SimulationPlugin, behaviors, respawn_scene,
@@ -76,6 +77,9 @@ pub struct EditorState {
     /// Axis of the handle under the pointer: 0 for X, 1 for Y, 2 for Z.
     pub hovered_axis: Option<u8>,
     pub play: PlayState,
+    /// The running game wants the pointer hidden and locked (a first
+    /// person view). The host decides when to give it.
+    pub wants_pointer: bool,
     pub grid: bool,
 }
 
@@ -395,6 +399,14 @@ impl EditorSession {
                 Some(play) if play.paused => PlayState::Paused,
                 Some(_) => PlayState::Playing,
             },
+            wants_pointer: self.play.as_ref().is_some_and(|play| {
+                !play.paused
+                    && play
+                        .app
+                        .world()
+                        .get_resource::<PointerCapture>()
+                        .is_some_and(|capture| capture.wanted)
+            }),
             grid: tools.show_grid,
         }
     }
@@ -418,6 +430,13 @@ impl EditorSession {
                 "The scene has no active camera. Add a Camera object, or activate one, then press Play."
                     .into(),
             );
+        }
+        // A behavior that points at nothing would silently do nothing: say it now.
+        if let Some(problem) = engine_core::catalog::broken_references(scene)
+            .into_iter()
+            .next()
+        {
+            return Err(problem);
         }
 
         let mut app = App::new();
@@ -454,6 +473,7 @@ impl EditorSession {
     /// Ends the game and gives the viewport back to the editing world, which
     /// is exactly as Play left it. Does nothing if the game is not running.
     pub fn stop(&mut self) -> Result<(), String> {
+        self.release_game_input();
         let Some(mut play) = self.play.take() else {
             return Ok(());
         };
@@ -466,6 +486,9 @@ impl EditorSession {
 
     /// Freezes or resumes the simulation. The game keeps being drawn.
     pub fn set_paused(&mut self, paused: bool) -> Result<(), String> {
+        if paused {
+            self.release_game_input();
+        }
         let play = self.play.as_mut().ok_or("the game is not running")?;
         play.paused = paused;
         let mut time = play.app.world_mut().resource_mut::<Time<Virtual>>();
@@ -476,6 +499,48 @@ impl EditorSession {
             time.unpause();
         }
         Ok(())
+    }
+
+    // MARK: Game input
+
+    /// A key of the keyboard went down or up while the game runs. `mac_key`
+    /// is the macOS virtual key code, which names a position on the keyboard,
+    /// not a letter: W A S D and Z Q S D are the same codes. Keys the game
+    /// does not know are ignored. Does nothing when the game is not running.
+    pub fn game_key(&mut self, mac_key: u16, pressed: bool) {
+        let (Some(play), Some(code)) = (&mut self.play, key_code(mac_key)) else {
+            return;
+        };
+        let window = self.window.unwrap_or(Entity::PLACEHOLDER);
+        behaviors::input::send_key(play.app.world_mut(), code, pressed, window);
+    }
+
+    /// The mouse moved by this many points while the pointer is captured.
+    pub fn game_mouse_motion(&mut self, dx: f32, dy: f32) {
+        if let Some(play) = &mut self.play {
+            behaviors::input::send_mouse_motion(play.app.world_mut(), Vec2::new(dx, dy));
+        }
+    }
+
+    /// Tells the game whether the host hides the pointer and sends relative
+    /// movement. Until then the game ignores mouse movement.
+    pub fn set_pointer_captured(&mut self, captured: bool) {
+        if let Some(play) = &mut self.play
+            && let Some(mut capture) = play.app.world_mut().get_resource_mut::<PointerCapture>()
+        {
+            capture.granted = captured;
+        }
+    }
+
+    /// Releases every key and the pointer: the game lost the keyboard
+    /// (pause, another window, Escape). No key stays stuck down.
+    pub fn release_game_input(&mut self) {
+        if let Some(play) = &mut self.play {
+            behaviors::input::release_all_keys(play.app.world_mut());
+            if let Some(mut capture) = play.app.world_mut().get_resource_mut::<PointerCapture>() {
+                capture.granted = false;
+            }
+        }
     }
 
     /// Values of the running game for the inspector, by object id then by
@@ -721,6 +786,65 @@ fn despawn_host_window(app: &mut App, window: Entity) {
     // drops the surface; a second update lets deferred cleanup run.
     app.update();
     app.update();
+}
+
+/// The physical key behind a macOS virtual key code (`NSEvent.keyCode`).
+/// The names are those of a US keyboard; the codes are positions.
+pub fn key_code(mac_key: u16) -> Option<KeyCode> {
+    Some(match mac_key {
+        0 => KeyCode::KeyA,
+        1 => KeyCode::KeyS,
+        2 => KeyCode::KeyD,
+        3 => KeyCode::KeyF,
+        4 => KeyCode::KeyH,
+        5 => KeyCode::KeyG,
+        6 => KeyCode::KeyZ,
+        7 => KeyCode::KeyX,
+        8 => KeyCode::KeyC,
+        9 => KeyCode::KeyV,
+        11 => KeyCode::KeyB,
+        12 => KeyCode::KeyQ,
+        13 => KeyCode::KeyW,
+        14 => KeyCode::KeyE,
+        15 => KeyCode::KeyR,
+        16 => KeyCode::KeyY,
+        17 => KeyCode::KeyT,
+        18 => KeyCode::Digit1,
+        19 => KeyCode::Digit2,
+        20 => KeyCode::Digit3,
+        21 => KeyCode::Digit4,
+        22 => KeyCode::Digit6,
+        23 => KeyCode::Digit5,
+        25 => KeyCode::Digit9,
+        26 => KeyCode::Digit7,
+        28 => KeyCode::Digit8,
+        29 => KeyCode::Digit0,
+        31 => KeyCode::KeyO,
+        32 => KeyCode::KeyU,
+        34 => KeyCode::KeyI,
+        35 => KeyCode::KeyP,
+        36 => KeyCode::Enter,
+        37 => KeyCode::KeyL,
+        38 => KeyCode::KeyJ,
+        40 => KeyCode::KeyK,
+        45 => KeyCode::KeyN,
+        46 => KeyCode::KeyM,
+        48 => KeyCode::Tab,
+        49 => KeyCode::Space,
+        53 => KeyCode::Escape,
+        55 => KeyCode::SuperLeft,
+        56 => KeyCode::ShiftLeft,
+        58 => KeyCode::AltLeft,
+        59 => KeyCode::ControlLeft,
+        60 => KeyCode::ShiftRight,
+        61 => KeyCode::AltRight,
+        62 => KeyCode::ControlRight,
+        123 => KeyCode::ArrowLeft,
+        124 => KeyCode::ArrowRight,
+        125 => KeyCode::ArrowDown,
+        126 => KeyCode::ArrowUp,
+        _ => return None,
+    })
 }
 
 fn resolution(size: ViewportSize) -> WindowResolution {

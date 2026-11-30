@@ -5,7 +5,19 @@
   "description": "Walk, sprint and jump, seen through the player's eyes.",
   "category": "Gameplay",
   "version": "1.0.0",
-  "availability": "comingSoon",
+  "availability": "available",
   "order": 1,
-  "symbol": "eye"
+  "symbol": "eye",
+  "requires": {
+    "sceneSchemaVersion": 1
+  },
+  "startScene": "scenes/Main.scene.json",
+  "licenses": [
+    {
+      "name": "MIT",
+      "file": "LICENSES/MIT.txt",
+      "covers": "Scene and project files"
+    }
+  ],
+  "preview": "preview.png"
 }

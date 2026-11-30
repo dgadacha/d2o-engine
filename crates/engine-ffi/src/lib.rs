@@ -16,7 +16,7 @@ use engine_editor_api::{
 use serde::Deserialize;
 use serde_json::json;
 
-pub const D2O_ABI_VERSION: u32 = 4;
+pub const D2O_ABI_VERSION: u32 = 5;
 
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,8 +68,8 @@ pub struct D2OEditorState {
     pub hovered_axis: u32,
     /// 0 stopped, 1 playing, 2 paused.
     pub play: u32,
-    /// Explicit padding, always 0.
-    pub reserved: u32,
+    /// 1 when the running game wants the pointer hidden and locked.
+    pub wants_pointer: u32,
 }
 
 /// `{"label": "Rename", "commands": [...]}`
@@ -487,7 +487,7 @@ pub unsafe extern "C" fn d2o_editor_state(
                     PlayState::Playing => 1,
                     PlayState::Paused => 2,
                 },
-                reserved: 0,
+                wants_pointer: u32::from(state.wants_pointer),
             });
             Ok(())
         })
@@ -757,6 +757,67 @@ pub unsafe extern "C" fn d2o_play_values_json(
     }
 }
 
+/// # Safety
+/// `session` as in [`with_session`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_game_key(session: *mut D2OSession, mac_key: u32, pressed: u32) -> i32 {
+    // SAFETY: forwarded contract.
+    unsafe {
+        with_session(session, |session| {
+            // Codes above 16 bits do not exist: they are ignored like any unknown key.
+            if let Ok(key) = u16::try_from(mac_key) {
+                session.game_key(key, pressed != 0);
+            }
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// `session` as in [`with_session`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_game_mouse_motion(session: *mut D2OSession, dx: f32, dy: f32) -> i32 {
+    if !(dx.is_finite() && dy.is_finite()) {
+        return fail(D2OStatus::InvalidArgument, "mouse movement must be finite");
+    }
+    // SAFETY: forwarded contract.
+    unsafe {
+        with_session(session, |session| {
+            session.game_mouse_motion(dx, dy);
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// `session` as in [`with_session`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_game_set_pointer_captured(
+    session: *mut D2OSession,
+    captured: u32,
+) -> i32 {
+    // SAFETY: forwarded contract.
+    unsafe {
+        with_session(session, |session| {
+            session.set_pointer_captured(captured != 0);
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// `session` as in [`with_session`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_game_release_input(session: *mut D2OSession) -> i32 {
+    // SAFETY: forwarded contract.
+    unsafe {
+        with_session(session, |session| {
+            session.release_game_input();
+            Ok(())
+        })
+    }
+}
+
 /// The catalog of built-in components. Needs no session and no thread.
 ///
 /// # Safety
@@ -884,6 +945,10 @@ mod tests {
             "d2o_play_stop",
             "d2o_play_set_paused",
             "d2o_play_values_json",
+            "d2o_game_key",
+            "d2o_game_mouse_motion",
+            "d2o_game_set_pointer_captured",
+            "d2o_game_release_input",
         ] {
             assert!(
                 HEADER.contains(&format!("{name}(")),
@@ -894,7 +959,7 @@ mod tests {
         let exported = include_str!("lib.rs")
             .matches("extern \"C\" fn d2o_")
             .count();
-        assert_eq!(exported, 33, "update the header and this test together");
+        assert_eq!(exported, 37, "update the header and this test together");
     }
 
     #[test]
