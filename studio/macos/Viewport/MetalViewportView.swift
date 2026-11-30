@@ -184,7 +184,8 @@ final class MetalViewportView: NSView {
     }
 
     private func forwardButton(_ button: PointerButton, pressed: Bool, _ event: NSEvent) {
-        forwardPosition(event)
+        // A captured pointer is frozen: its place means nothing to the game.
+        if !isPointerCaptured { forwardPosition(event) }
         send { try session.pointerButton(button, pressed: pressed) }
     }
 
@@ -208,9 +209,11 @@ final class MetalViewportView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        if isPlaying {
-            // A click in the game takes the pointer when the game wants it.
-            if model?.edit.wantsPointer == true { capturePointer() }
+        // A click in the game takes the pointer when the game wants it and
+        // does not have it yet; that click is not passed on. Otherwise the
+        // game gets the button: to fire, for example.
+        if isPlaying, model?.edit.wantsPointer == true, !isPointerCaptured {
+            capturePointer()
             return
         }
         forwardButton(.primary, pressed: true, event)

@@ -7,6 +7,7 @@
 pub mod aim;
 pub mod bindings;
 pub mod cameras;
+pub mod combat;
 pub mod death;
 pub mod first_person;
 pub mod gameplay;
@@ -19,6 +20,8 @@ pub mod world;
 mod bindings_tests;
 #[cfg(test)]
 mod camera_tests;
+#[cfg(test)]
+mod combat_tests;
 #[cfg(test)]
 mod controller_tests;
 #[cfg(test)]
@@ -33,6 +36,7 @@ use crate::scene::ObjectId;
 pub use aim::{AimController, PointerPosition};
 pub use bindings::{ActionRequest, BehaviorEvent, BindingStats, Bindings};
 pub use cameras::{ThirdPersonCamera, TopDownCamera};
+pub use combat::{ContactDamage, Weapon};
 pub use death::DeathAction;
 pub use first_person::FirstPersonCamera;
 pub use gameplay::{Collectible, GameTimer, Interactable, Score};
@@ -59,6 +63,7 @@ impl Plugin for BehaviorsPlugin {
             bindings::BindingsPlugin,
             gameplay::GameplayPlugin,
             death::DeathPlugin,
+            combat::CombatPlugin,
             world::WorldPlugin,
         ))
         .add_systems(Update, cameras::want_pointer);
@@ -80,8 +85,9 @@ pub fn live_values(world: &mut World) -> Value {
         Option<&AimController>,
         Option<&Score>,
         Option<&GameTimer>,
+        Option<&Weapon>,
     )>();
-    for (id, transform, health, motor, aim, score, timer) in query.iter(world) {
+    for (id, transform, health, motor, aim, score, timer, weapon) in query.iter(world) {
         let mut components = Map::new();
         components.insert(
             "Transform".into(),
@@ -115,6 +121,15 @@ pub fn live_values(world: &mut World) -> Value {
                     "running": timer.is_running(),
                 }),
             );
+        }
+        if let Some(weapon) = weapon {
+            // A weapon that never reloads has no ammo to show.
+            let mut values = Map::new();
+            if let Some(ammo) = weapon.ammo() {
+                values.insert("ammo".into(), json!(ammo));
+            }
+            values.insert("reloading".into(), json!(weapon.is_reloading()));
+            components.insert("Weapon".into(), Value::Object(values));
         }
         if let Some(aim) = world_aim(aim) {
             components.insert("AimController".into(), aim);

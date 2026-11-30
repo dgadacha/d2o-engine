@@ -12,7 +12,7 @@ use bevy::prelude::*;
 use engine_core::bindings::BindingsData;
 
 use super::health::{
-    DamageApplied, DamageRequest, Died, HealRequest, Healed, Health, ReviveRequest,
+    DamageApplied, DamageKind, DamageRequest, Died, HealRequest, Healed, Health, ReviveRequest,
 };
 use super::world::{EnteredKillZone, ReachedCheckpoint};
 
@@ -114,6 +114,9 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("Timer", "finished"),
     ("DeathAction", "executed"),
     ("Interactable", "interacted"),
+    ("Weapon", "fired"),
+    ("Weapon", "hit"),
+    ("Weapon", "reloaded"),
 ];
 
 /// Every action a behavior really runs, as (component, action).
@@ -128,6 +131,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Timer", "stop"),
     ("Timer", "reset"),
     ("DeathAction", "execute"),
+    ("Weapon", "fire"),
+    ("Weapon", "reload"),
 ];
 
 pub struct BindingsPlugin;
@@ -246,6 +251,7 @@ fn ask_health(
                     target,
                     source: None,
                     amount,
+                    kind: DamageKind::Generic,
                 });
             }
             "heal" => {
@@ -257,6 +263,7 @@ fn ask_health(
                         target,
                         source: None,
                         amount: health.max(),
+                        kind: DamageKind::Generic,
                     });
                 }
             }

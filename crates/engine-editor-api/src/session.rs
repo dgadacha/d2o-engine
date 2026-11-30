@@ -256,13 +256,28 @@ impl EditorSession {
         if let Some(play) = &mut self.play {
             // The editor camera and tools rest while the game runs. The
             // game only learns where the pointer is, to aim with.
-            if let ViewportInput::PointerMoved { x, y } = input
-                && let Some(mut pointer) = play
-                    .app
-                    .world_mut()
-                    .get_resource_mut::<behaviors::PointerPosition>()
-            {
-                pointer.0 = Some(Vec2::new(x, y));
+            // The game learns where the pointer is, to aim with, and its
+            // buttons, to fire with.
+            match input {
+                ViewportInput::PointerMoved { x, y } => {
+                    if let Some(mut pointer) = play
+                        .app
+                        .world_mut()
+                        .get_resource_mut::<behaviors::PointerPosition>()
+                    {
+                        pointer.0 = Some(Vec2::new(x, y));
+                    }
+                }
+                ViewportInput::PointerButton { button, pressed } => {
+                    let window = self.window.unwrap_or(Entity::PLACEHOLDER);
+                    behaviors::input::send_mouse_button(
+                        play.app.world_mut(),
+                        game_mouse_button(button),
+                        pressed,
+                        window,
+                    );
+                }
+                _ => {}
             }
             return;
         }
@@ -540,6 +555,16 @@ impl EditorSession {
         {
             capture.granted = captured;
         }
+        // A captured pointer is nowhere on the screen.
+        if captured
+            && let Some(play) = &mut self.play
+            && let Some(mut pointer) = play
+                .app
+                .world_mut()
+                .get_resource_mut::<behaviors::PointerPosition>()
+        {
+            pointer.0 = None;
+        }
     }
 
     /// Releases every key and the pointer: the game lost the keyboard
@@ -802,6 +827,15 @@ fn despawn_host_window(app: &mut App, window: Entity) {
 
 /// The physical key behind a macOS virtual key code (`NSEvent.keyCode`).
 /// The names are those of a US keyboard; the codes are positions.
+/// The game's mouse button for a button of the viewport.
+pub fn game_mouse_button(button: crate::PointerButton) -> MouseButton {
+    match button {
+        crate::PointerButton::Primary => MouseButton::Left,
+        crate::PointerButton::Secondary => MouseButton::Right,
+        crate::PointerButton::Middle => MouseButton::Middle,
+    }
+}
+
 pub fn key_code(mac_key: u16) -> Option<KeyCode> {
     Some(match mac_key {
         0 => KeyCode::KeyA,

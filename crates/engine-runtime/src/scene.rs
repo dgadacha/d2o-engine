@@ -11,19 +11,20 @@ use bevy_rapier3d::prelude::*;
 use engine_core::components::ComponentData as _;
 use engine_core::components::{
     AimControllerData, BindingsData, BodyKind, CameraData, CharacterMotorData, CheckpointData,
-    CollectibleData, ColliderData, ColliderShape, DeathActionData, DirectionalLightData,
-    FirstPersonCameraData, FirstPersonControllerData, HealthData, InteractableData, KillZoneData,
-    MeshRendererData, MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData, ScoreData,
-    ThirdPersonCameraData, TimerData, TopDownCameraData, TransformData,
+    CollectibleData, ColliderData, ColliderShape, ContactDamageData, DeathActionData,
+    DirectionalLightData, FirstPersonCameraData, FirstPersonControllerData, HealthData,
+    InteractableData, KillZoneData, MeshRendererData, MeshSource, PlayerInputData, PrimitiveShape,
+    RigidBodyData, ScoreData, ThirdPersonCameraData, TimerData, TopDownCameraData, TransformData,
+    WeaponData,
 };
 use engine_core::scene::describe;
 
 use crate::behaviors::motor::{MotorSettings, controller_bundle};
 use crate::behaviors::world::trigger_bundle;
 use crate::behaviors::{
-    AimController, Bindings, CharacterMotor, Checkpoint, Collectible, DeathAction,
+    AimController, Bindings, CharacterMotor, Checkpoint, Collectible, ContactDamage, DeathAction,
     FirstPersonCamera, GameTimer, Health, Interactable, KillZone, Layer, PlayerInput, RespawnPoint,
-    Score, ThirdPersonCamera, TopDownCamera,
+    Score, ThirdPersonCamera, TopDownCamera, Weapon,
 };
 use engine_core::{ProjectFile, SceneFile, Uuid, io};
 
@@ -319,6 +320,10 @@ pub fn spawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
                 world
                     .entity_mut(entity)
                     .insert((Collectible::new(&item), trigger_bundle()));
+            } else if let Some(contact) = object.enabled_component::<ContactDamageData>() {
+                world
+                    .entity_mut(entity)
+                    .insert((ContactDamage::new(&contact), trigger_bundle()));
             } else if let Some(checkpoint) = object.enabled_component::<CheckpointData>() {
                 world.entity_mut(entity).insert((
                     Checkpoint {
@@ -337,6 +342,9 @@ pub fn spawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
             {
                 entity.insert(trigger_bundle());
             }
+        }
+        if let Some(weapon) = object.enabled_component::<WeaponData>() {
+            world.entity_mut(entity).insert(Weapon::new(&weapon));
         }
         if let Some(death) = object.enabled_component::<DeathActionData>() {
             let start = to_transform(&transform_of(object));

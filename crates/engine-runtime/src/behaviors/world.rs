@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 use engine_core::components::{Affects, CollisionLayer, KillZoneData, KillZoneMode};
 
-use super::health::{DamageRequest, Health};
+use super::health::{DamageKind, DamageRequest, Health};
 use super::motor::{CharacterMotor, PhysicsPose};
 
 /// Where a character is put back. It starts as the place the character has
@@ -157,6 +157,7 @@ fn handle_triggers(
                             target: other,
                             source: Some(trigger),
                             amount: health.max(),
+                            kind: DamageKind::Zone,
                         });
                     }
                     // Without health there is nothing to kill: it is put back,

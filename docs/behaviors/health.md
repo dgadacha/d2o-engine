@@ -38,12 +38,16 @@ Rien ne modifie la vie directement. Les autres comportements envoient une demand
 
 Un coup mortel ne retire que ce qui restait : 500 de dégâts sur 40 de vie annoncent 40. Une demande pour un objet disparu ou sans Health est ignorée.
 
+**Qui demande des dégâts :** une [Weapon](weapon.md), un volume [Contact Damage](contact-damage.md), une Kill Zone en mode Kill, ou une [liaison](links.md). Chaque demande porte sa source quand elle est connue et sa catégorie (Weapon, Contact, Zone ou Generic pour une liaison) ; les deux sont reprises dans le message de dégâts appliqués, pour ce qui voudra réagir à une catégorie seulement.
+
+**Ordre dans un pas de simulation :** la physique avance ; les armes, les volumes et les zones envoient leurs demandes ; Health les applique (nouvelles vies, soins, dégâts, chacun dans l'ordre d'envoi) et annonce On Damaged puis On Died ; la [Death Action](death-action.md) réagit à la mort dans le même pas ; les liaisons de ces événements tournent au pas suivant.
+
+**Cible détruite :** une demande pour un objet qui n'existe plus est ignorée, sans erreur.
+
 Pendant Play, l'inspecteur affiche la valeur courante.
 
 ## Limites
 
 - Un seul Health par objet.
-- Les actions et les événements ne se relient pas encore dans Studio : aucun autre comportement n'existe pour infliger des dégâts. Ils serviront aux liaisons événement → action et aux armes.
-- Kill n'est pas encore exposé comme demande dans le moteur : seule l'action de dégâts l'est. Il arrivera avec les liaisons.
 - Pas de code de migration : c'est la version 1.
 - Pas d'API de script.

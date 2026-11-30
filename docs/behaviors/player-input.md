@@ -10,6 +10,9 @@ Laisse le joueur piloter le Character Motor du même objet. Il n'a aucun réglag
 | Sauter | Espace |
 | Sprinter | Maj (gauche ou droite) |
 | S'accroupir | C ou Contrôle (seul le First Person Controller s'en sert) |
+| Utiliser | E (Interactable) |
+| Tirer | bouton gauche de la souris (Weapon) |
+| Recharger | R (Weapon) |
 
 Les touches sont désignées par leur position sur le clavier, pas par leur lettre : sur un clavier français, ce sont Z Q S D, sans réglage.
 

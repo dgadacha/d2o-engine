@@ -9,11 +9,11 @@ use serde_json::{Value, json};
 
 use crate::components::{
     AimControllerData, BindingsData, BodyKind, CameraData, CharacterMotorData, CheckpointData,
-    CollectibleData, ColliderData, ColliderShape, ComponentData, DeathActionData,
-    DirectionalLightData, ENABLED_KEY, FirstPersonCameraData, FirstPersonControllerData,
-    HealthData, InteractableData, KillZoneData, MeshRendererData, MeshSource, PlayerInputData,
-    PrimitiveShape, RigidBodyData, ScoreData, ThirdPersonCameraData, TimerData, TopDownCameraData,
-    TransformData, to_value,
+    CollectibleData, ColliderData, ColliderShape, ComponentData, ContactDamageData,
+    DeathActionData, DirectionalLightData, ENABLED_KEY, FirstPersonCameraData,
+    FirstPersonControllerData, HealthData, InteractableData, KillZoneData, MeshRendererData,
+    MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData, ScoreData, ThirdPersonCameraData,
+    TimerData, TopDownCameraData, TransformData, WeaponData, to_value,
 };
 
 /// Bumped when the shape of the catalog changes.
@@ -740,6 +740,8 @@ fn build() -> Vec<ComponentInfo> {
         score(),
         collectible(),
         timer(),
+        weapon(),
+        contact_damage(),
         death_action(),
         interactable(),
         ComponentInfo {
@@ -825,6 +827,148 @@ fn affects() -> FieldInfo {
         },
     )
     .help("Which characters it reacts to, by the layer of their collider. A First Person Controller is on the Player layer.")
+}
+
+fn weapon() -> ComponentInfo {
+    ComponentInfo {
+        synonyms: vec!["gun", "shoot", "fire", "hitscan", "rifle", "pistol", "turret", "attack"],
+        fields: vec![
+            field(
+                &["aim"],
+                "Aim",
+                FieldKind::Choice {
+                    options: vec![choice("object", "Object"), choice("camera", "Camera")],
+                },
+            )
+            .help("Object shoots from the object, the way it faces: seen from above, or a turret. Camera shoots from the active camera, the way it looks: first person."),
+            field(
+                &["damage"],
+                "Damage",
+                FieldKind::Number {
+                    unit: "",
+                    min: Some(0.001),
+                },
+            )
+            .help("Health taken by one shot."),
+            field(
+                &["fireRate"],
+                "Fire Rate",
+                FieldKind::Number {
+                    unit: "/s",
+                    min: Some(0.001),
+                },
+            )
+            .help("Shots per second while the left mouse button is held."),
+            field(&["range"], "Range", length(Some(0.001)))
+                .help("Farthest a shot goes."),
+            field(
+                &["magazine"],
+                "Magazine",
+                FieldKind::Number {
+                    unit: "",
+                    min: Some(0.0),
+                },
+            )
+            .help("Shots before reloading, a whole number. 0 never reloads."),
+            field(&["reloadTime"], "Reload Time", amount_of("s"))
+                .help("Time a reload takes. R reloads before the magazine is empty."),
+            affects(),
+        ],
+        live: vec![
+            LiveInfo {
+                key: "ammo",
+                label: "Ammo",
+                unit: "",
+            },
+            LiveInfo {
+                key: "reloading",
+                label: "Reloading",
+                unit: "",
+            },
+        ],
+        events: vec![
+            signal("fired", "On Fired", "A shot was fired."),
+            signal(
+                "hit",
+                "On Hit",
+                "A shot hit something with Health that it affects.",
+            ),
+            signal("reloaded", "On Reloaded", "The magazine is full again."),
+        ],
+        actions: vec![
+            SignalInfo {
+                causes: vec!["fired", "hit", "reloaded"],
+                ..signal(
+                    "fire",
+                    "Fire",
+                    "Fires one shot, if the weapon is ready and has ammo.",
+                )
+            },
+            SignalInfo {
+                causes: vec!["reloaded"],
+                ..signal("reload", "Reload", "Starts a reload, unless the magazine is full.")
+            },
+        ],
+        ..behavior(
+            "d2o.weapon",
+            WeaponData::NAME,
+            "Weapon",
+            "Combat",
+            "Shoots in a straight line: the first solid thing on the way is hit at once. The player fires with the left mouse button and reloads with R; a link can fire it too.",
+            to_value(&WeaponData::default()),
+        )
+    }
+}
+
+fn contact_damage() -> ComponentInfo {
+    ComponentInfo {
+        requires: vec![ColliderData::NAME],
+        conflicts: vec![
+            CharacterMotorData::NAME,
+            FirstPersonControllerData::NAME,
+            KillZoneData::NAME,
+            CheckpointData::NAME,
+            CollectibleData::NAME,
+        ],
+        synonyms: vec![
+            "spikes",
+            "lava",
+            "fire",
+            "hurt",
+            "trap",
+            "poison",
+            "damage zone",
+        ],
+        fields: vec![
+            field(
+                &["damage"],
+                "Damage",
+                FieldKind::Number {
+                    unit: "",
+                    min: Some(0.001),
+                },
+            )
+            .help("Health taken each time."),
+            field(
+                &["interval"],
+                "Interval",
+                FieldKind::Number {
+                    unit: "s",
+                    min: Some(0.001),
+                },
+            )
+            .help("Time between two hits on the same target, while it stays in the volume."),
+            affects(),
+        ],
+        ..behavior(
+            "d2o.contact_damage",
+            ContactDamageData::NAME,
+            "Contact Damage",
+            "Combat",
+            "Hurts what stays in its volume: spikes, lava. Its collider becomes a trigger. For a solid thing that hurts, put it on a child with its own, slightly larger collider.",
+            to_value(&ContactDamageData::default()),
+        )
+    }
 }
 
 fn death_action() -> ComponentInfo {
@@ -1579,6 +1723,8 @@ pub fn normalized(name: &str, value: &Value) -> Value {
         TimerData::NAME => through::<TimerData>(value),
         DeathActionData::NAME => through::<DeathActionData>(value),
         InteractableData::NAME => through::<InteractableData>(value),
+        WeaponData::NAME => through::<WeaponData>(value),
+        ContactDamageData::NAME => through::<ContactDamageData>(value),
         KillZoneData::NAME => through::<KillZoneData>(value),
         CheckpointData::NAME => through::<CheckpointData>(value),
         TransformData::NAME => through::<TransformData>(value),

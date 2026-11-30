@@ -287,6 +287,7 @@ final class SelfTest {
         await firstPersonChecks(original: project)
         await followCameraChecks(original: project)
         await linkChecks(original: project)
+        await combatChecks(original: project)
 
         guard let liveView = model.viewport, let liveWindow = liveView.window else { return }
 
@@ -1308,6 +1309,103 @@ final class SelfTest {
         NSApp.sendEvent(event)
     }
 
+    /// Arms the player of a Top Down project and shoots at a dummy with real
+    /// clicks in the viewport: the game gets the button, the pointer stays free.
+    private func combatChecks(original: URL) async {
+        let commands = controller.commands
+        guard let template = controller.templates.available.first(where: { $0.id == "top-down" }) else {
+            check("the Top Down template is available for the combat checks", false)
+            return
+        }
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("d2o-combat-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer {
+            if model.edit.isPlaying { model.stop() }
+            controller.unsavedAnswerWithoutDialog = .discard
+            controller.openProject(at: original)
+            try? FileManager.default.removeItem(at: scratch)
+        }
+        controller.unsavedAnswerWithoutDialog = .discard
+        do {
+            try controller.createProject(name: "Combat Test", in: scratch, template: template)
+        } catch {
+            check("a project for the combat checks is created", false, "\(error)")
+            return
+        }
+        guard await waitUntil(5, { model.viewport?.isAttached == true && model.projectName == "Combat Test" }),
+            let view = model.viewport, let window = view.window,
+            let player = model.snapshot?.scene.objects.first(where: { $0.components["PlayerInput"] != nil })
+        else {
+            check("a project for the combat checks is created", false, controller.lastReportedError ?? "")
+            return
+        }
+        // A dummy 4 m in front of the player, that is disabled when it dies.
+        let number = { (value: Double) in JSONValue.number(value) }
+        let result = model.perform(
+            "Add Dummy",
+            [
+                .createObject(
+                    name: "Dummy", parent: nil,
+                    components: [
+                        "Transform": .object(["position": .array([0, 1, 2].map(number)), "scale": .array([1, 2, 1].map(number))]),
+                        "MeshRenderer": .object(["mesh": .object(["primitive": .string("cube")]), "color": .array([0.9, 0.2, 0.2, 1].map(number))]),
+                        "Collider": .object(["shape": .object(["box": .object(["size": .array([1, 1, 1].map(number))])])]),
+                        "Health": .object([:]),
+                        "DeathAction": .object(["mode": .string("disable")]),
+                    ])
+            ])
+        model.addComponent("Weapon", on: [player.id])
+        await pause(0.3)
+        guard let dummy = result?.created.first else {
+            check("a dummy is added to shoot at", false, controller.lastReportedError ?? "")
+            return
+        }
+        check(
+            "the player gets a Weapon from Add Component",
+            model.snapshot?.object(player.id)?.components["Weapon"] != nil)
+
+        commands.perform("run.play")
+        guard await waitUntil(3, { model.edit.play == .playing }) else {
+            check("the armed project plays", false, controller.lastReportedError ?? "")
+            return
+        }
+        func settle(_ seconds: Double) async {
+            await pause(seconds)
+            if let session = model.session { model.live.read(from: session) }
+        }
+        func health() -> Double? { liveNumber(dummy, "Health", ["current"]) }
+        let above = (x: view.bounds.midX, y: view.bounds.midY - 200)
+        if let move = mouseEvent(.mouseMoved, view, x: above.x, y: above.y) { view.mouseMoved(with: move) }
+        await settle(0.6)
+        let before = health()
+        if let down = mouseEvent(.leftMouseDown, view, x: above.x, y: above.y) { view.mouseDown(with: down) }
+        await pause(0.05)
+        if let up = mouseEvent(.leftMouseUp, view, x: above.x, y: above.y) { view.mouseUp(with: up) }
+        await settle(0.5)
+        let ammo = liveNumber(player.id, "Weapon", ["ammo"])
+        check(
+            "a click in a Top Down game fires one shot at the dummy and leaves the pointer free",
+            before == 100 && health() == 75 && ammo == 11 && !view.isPointerCaptured,
+            "health \(before ?? -1) -> \(health() ?? -1), ammo \(ammo ?? -1), captured: \(view.isPointerCaptured)")
+
+        // Held: 4 shots a second until the dummy dies, and its Death Action hides it.
+        if let down = mouseEvent(.leftMouseDown, view, x: above.x, y: above.y) { view.mouseDown(with: down) }
+        await settle(1.2)
+        if let up = mouseEvent(.leftMouseUp, view, x: above.x, y: above.y) { view.mouseUp(with: up) }
+        await settle(0.3)
+        let dead = model.live.values[dummy]?["Health"]?.value(at: ["dead"])?.bool
+        check(
+            "holding the button keeps firing until the dummy dies",
+            health() == 0 && dead == true,
+            "health \(health() ?? -1), dead: \(dead.map { "\($0)" } ?? "?"); " + windowState(window))
+        savePicture(of: window, named: "studio-combat.png")
+        commands.perform("run.stop")
+        _ = await waitUntil(3) { model.edit.play == .stopped }
+        check(
+            "after Stop the dummy is back in the scene, untouched",
+            model.snapshot?.object(dummy)?.components["Health"] != nil)
+    }
+
     /// Links an event to an action in an empty project and plays it: when
     /// the timer of one object is done, the score of another goes up. No key
     /// is needed, so this holds even when Studio is not in front.
@@ -1636,6 +1734,10 @@ final class SelfTest {
             await pause(seconds)
             if let session = model.session { model.live.read(from: session) }
         }
+        // A weapon that shoots where the view looks, to check the clicks below.
+        model.addComponent("Weapon", on: [player.id])
+        model.setProperty(component: "Weapon", path: ["aim"], value: .string("camera"), label: "Change Aim", on: [player.id])
+        func ammo() -> Double? { liveNumber(player.id, "Weapon", ["ammo"]) }
 
         commands.perform("run.play")
         guard await waitUntil(3, { model.edit.play == .playing }) else {
@@ -1694,8 +1796,16 @@ final class SelfTest {
         await settle(0.5)
         check("releasing W stops the player", speed() < 0.05, String(format: "%.2f m/s", speed()))
 
+        // Back into the open room. Walking, sprinting and crouching end near
+        // the doorway, whose lintel is 2.2 m high: a jump there hits it.
+        gameKey(1, down: true, in: window)
+        await settle(0.8)
+        gameKey(1, down: false, in: window)
+        await settle(0.5)
+
         // Space: the jump of the Modern preset, 5.5² / (2 × 20) = 0.76 m.
         let ground = place().y
+        let jumpedAt = place().z
         gameKey(49, down: true, in: window)
         var top = ground
         for _ in 0..<40 {
@@ -1708,7 +1818,7 @@ final class SelfTest {
         check(
             "Space jumps 0.76 m and the player lands",
             top - ground > 0.66 && top - ground < 0.8 && abs(place().y - ground) < 0.05,
-            String(format: "rose %.2f m", top - ground))
+            String(format: "rose %.2f m at z %.2f (the lintel spans z -2.2 to -1.8)", top - ground, jumpedAt))
 
         // A click takes the pointer; the mouse then turns the view.
         if let down = mouseEvent(.leftMouseDown, view, x: view.bounds.midX, y: view.bounds.midY) {
@@ -1716,6 +1826,18 @@ final class SelfTest {
         }
         await pause(0.2)
         let captured = view.isPointerCaptured
+        if let up = mouseEvent(.leftMouseUp, view, x: view.bounds.midX, y: view.bounds.midY) { view.mouseUp(with: up) }
+        await settle(0.3)
+        let ammoAfterCapture = ammo()
+        // Captured: the next click is the game's, and fires.
+        if let down = mouseEvent(.leftMouseDown, view, x: view.bounds.midX, y: view.bounds.midY) { view.mouseDown(with: down) }
+        await pause(0.05)
+        if let up = mouseEvent(.leftMouseUp, view, x: view.bounds.midX, y: view.bounds.midY) { view.mouseUp(with: up) }
+        await settle(0.3)
+        check(
+            "first person: the click that takes the pointer does not fire, the next one does",
+            captured && ammoAfterCapture == 12 && ammo() == 11 && view.isPointerCaptured,
+            "ammo \(ammoAfterCapture ?? -1) after the capture click, then \(ammo() ?? -1)")
         // A quarter turn to the right: 90 degrees at 0.0025 rad per point.
         if let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: .zero, mouseButton: .left) {
             move.setIntegerValueField(.mouseEventDeltaX, value: 628)

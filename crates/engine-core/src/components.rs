@@ -666,6 +666,97 @@ impl ComponentData for TimerData {
     }
 }
 
+/// Where a Weapon shoots from, and which way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WeaponAim {
+    /// From the object, the way it faces. For a character seen from above,
+    /// or a turret.
+    #[default]
+    Object,
+    /// From the active camera, the way it looks. For a first person view.
+    Camera,
+}
+
+/// Shoots in a straight line: the first solid thing on the way is hit at
+/// once. Held by the player (left mouse button), or fired by a link.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WeaponData {
+    pub aim: WeaponAim,
+    /// Health taken by one shot.
+    pub damage: f32,
+    /// Shots per second while the trigger is held.
+    pub fire_rate: f32,
+    /// Farthest a shot goes, in meters.
+    pub range: f32,
+    /// Shots before reloading. 0 never reloads.
+    pub magazine: u32,
+    /// Seconds a reload takes.
+    pub reload_time: f32,
+    /// Which characters it hurts. Anything solid stops a shot either way.
+    pub affects: Affects,
+}
+
+impl Default for WeaponData {
+    fn default() -> Self {
+        Self {
+            aim: WeaponAim::default(),
+            damage: 25.0,
+            fire_rate: 4.0,
+            range: 50.0,
+            magazine: 12,
+            reload_time: 1.2,
+            affects: Affects::default(),
+        }
+    }
+}
+
+impl ComponentData for WeaponData {
+    const NAME: &'static str = "Weapon";
+
+    fn validate(&self) -> Result<(), String> {
+        positive("damage", self.damage)?;
+        positive("fireRate", self.fire_rate)?;
+        positive("range", self.range)?;
+        if !(self.reload_time.is_finite() && self.reload_time >= 0.0) {
+            return Err("reloadTime must be 0 or more".into());
+        }
+        Ok(())
+    }
+}
+
+/// Hurts what stays in its volume, at most once per interval for each
+/// target. Its collider becomes a trigger.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ContactDamageData {
+    /// Health taken each time.
+    pub damage: f32,
+    /// Seconds between two hits on the same target.
+    pub interval: f32,
+    pub affects: Affects,
+}
+
+impl Default for ContactDamageData {
+    fn default() -> Self {
+        Self {
+            damage: 10.0,
+            interval: 1.0,
+            affects: Affects::default(),
+        }
+    }
+}
+
+impl ComponentData for ContactDamageData {
+    const NAME: &'static str = "ContactDamage";
+
+    fn validate(&self) -> Result<(), String> {
+        positive("damage", self.damage)?;
+        positive("interval", self.interval)
+    }
+}
+
 /// What a Death Action does to its object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -803,6 +894,8 @@ pub fn validate_component(name: &str, value: &serde_json::Value) -> Result<(), S
         TimerData::NAME => check::<TimerData>(value),
         DeathActionData::NAME => check::<DeathActionData>(value),
         InteractableData::NAME => check::<InteractableData>(value),
+        WeaponData::NAME => check::<WeaponData>(value),
+        ContactDamageData::NAME => check::<ContactDamageData>(value),
         KillZoneData::NAME => check::<KillZoneData>(value),
         CheckpointData::NAME => check::<CheckpointData>(value),
         TransformData::NAME => check::<TransformData>(value),

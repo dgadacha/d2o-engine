@@ -22,6 +22,7 @@ Un lien qui ne tournera pas porte un avertissement et dit pourquoi : cible suppr
 | Timer | On Finished | Start, Stop, Reset |
 | Death Action | On Executed | Execute |
 | Interactable | On Interact | |
+| Weapon | On Fired, On Hit, On Reloaded | Fire, Reload |
 
 Un test compare cette liste à ce que le jeu annonce et exécute réellement, dans les deux sens.
 

@@ -50,6 +50,20 @@ impl Health {
     }
 }
 
+/// What caused some damage, for whatever wants to react to some kinds only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DamageKind {
+    /// A link, or anything that does not say.
+    #[default]
+    Generic,
+    /// A shot of a Weapon.
+    Weapon,
+    /// A Contact Damage volume.
+    Contact,
+    /// A Kill Zone in Kill mode.
+    Zone,
+}
+
 /// Asks to remove health from an entity. Ignored if it has no enabled
 /// `Health`, is dead, or is invulnerable.
 #[derive(Message, Debug, Clone, Copy, PartialEq)]
@@ -58,6 +72,7 @@ pub struct DamageRequest {
     /// Who caused it, when known.
     pub source: Option<Entity>,
     pub amount: f32,
+    pub kind: DamageKind,
 }
 
 /// Asks to give health back, up to the maximum. Ignored on a dead entity.
@@ -79,6 +94,7 @@ pub struct DamageApplied {
     pub target: Entity,
     pub source: Option<Entity>,
     pub amount: f32,
+    pub kind: DamageKind,
 }
 
 /// Health went up. `amount` is what was really added.
@@ -172,6 +188,7 @@ pub(super) fn apply_health_requests(
             target: request.target,
             source: request.source,
             amount: removed,
+            kind: request.kind,
         });
         if health.current <= 0.0 {
             health.current = 0.0;
@@ -214,6 +231,7 @@ mod tests {
             target,
             source: None,
             amount,
+            kind: DamageKind::Generic,
         });
     }
 
