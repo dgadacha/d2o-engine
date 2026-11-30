@@ -27,13 +27,17 @@ public struct KeyShortcut: Hashable, Sendable {
         if modifiers.contains(.option) { text += "⌥" }
         if modifiers.contains(.shift) { text += "⇧" }
         if modifiers.contains(.command) { text += "⌘" }
-        return text + key.uppercased()
+        // Backspace has no letter: macOS draws it as ⌫.
+        return text + (key == "\u{8}" ? "⌫" : key.uppercased())
     }
 }
 
 public enum CommandCategory: String, CaseIterable, Sendable {
     case app = "D2O Studio"
     case file = "File"
+    case edit = "Edit"
+    case object = "Object"
+    case run = "Run"
     case view = "View"
     case window = "Window"
 }

@@ -4,6 +4,7 @@ use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy_rapier3d::prelude::RigidBody;
 
+use crate::behaviors::Health;
 use crate::launch::SmokeOptions;
 use crate::scene::{ObjectId, ObjectIndex, SceneState};
 use crate::simulation::SimulationStats;
@@ -28,6 +29,7 @@ fn run_smoke(
     index: Res<ObjectIndex>,
     stats: Res<SimulationStats>,
     objects: Query<(&Name, &Transform, Has<RigidBody>), With<ObjectId>>,
+    healths: Query<(&Name, &Health), With<ObjectId>>,
     mut frame: Local<u32>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -64,6 +66,13 @@ fn run_smoke(
                 p.x, p.y, p.z
             );
         }
+    }
+    for (name, health) in &healths {
+        println!(
+            "SMOKE health {name} current={} max={}",
+            health.current(),
+            health.max()
+        );
     }
     println!(
         "SMOKE frames={} fixed_ticks={} overruns={}",

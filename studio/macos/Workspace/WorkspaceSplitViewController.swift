@@ -32,19 +32,19 @@ final class WorkspaceSplitViewController: NSSplitViewController {
 
     let viewport: MetalViewportView
 
-    init(model: StudioModel, session: EngineSession, layout: WorkspaceLayout) {
+    init(model: StudioModel, session: EngineSession, layout: WorkspaceLayout, commands: CommandRegistry) {
         self.model = model
         self.layout = layout.clamped
 
-        viewport = MetalViewportView(session: session)
+        viewport = MetalViewportView(session: session, model: model, commands: commands)
         let viewportController = NSViewController()
         viewportController.view = viewport
         viewport.setAccessibilityLabel("3D viewport")
 
-        navigatorItem = NSSplitViewItem(viewController: Self.host(SceneNavigatorView(model: model)))
+        navigatorItem = NSSplitViewItem(viewController: Self.host(SceneNavigatorView(model: model, commands: commands)))
         inspectorItem = NSSplitViewItem(viewController: Self.host(InspectorView(model: model)))
         drawerItem = NSSplitViewItem(
-            viewController: Self.host(DiagnosticsView(diagnostics: model.diagnostics, model: model)))
+            viewController: Self.host(BottomPanelView(model: model, commands: commands)))
         viewportItem = NSSplitViewItem(viewController: viewportController)
         centerItem = NSSplitViewItem(viewController: center)
         super.init(nibName: nil, bundle: nil)

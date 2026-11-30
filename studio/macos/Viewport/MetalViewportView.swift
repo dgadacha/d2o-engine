@@ -1,6 +1,7 @@
 import AppKit
 import EngineBridge
 import QuartzCore
+import StudioKit
 
 /// The 3D viewport: an AppKit view whose backing layer is the `CAMetalLayer`
 /// the engine renders into. It owns the display link that ticks the engine
@@ -8,6 +9,8 @@ import QuartzCore
 @MainActor
 final class MetalViewportView: NSView {
     private let session: EngineSession
+    private weak var model: StudioModel?
+    private let commands: CommandRegistry?
     private var displayLink: CADisplayLink?
     private var attachedSize: ViewportSize?
 
@@ -15,8 +18,11 @@ final class MetalViewportView: NSView {
     var onFatalError: ((String) -> Void)?
     private(set) var lastError: String?
 
-    init(session: EngineSession) {
+    /// `model` and `commands` are nil in tests that only draw.
+    init(session: EngineSession, model: StudioModel? = nil, commands: CommandRegistry? = nil) {
         self.session = session
+        self.model = model
+        self.commands = commands
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .duringViewResize
@@ -55,6 +61,15 @@ final class MetalViewportView: NSView {
     }
 
     var isAttached: Bool { attachedSize != nil }
+
+    /// An orange frame around the viewport while the game runs.
+    var showsPlayFrame = false {
+        didSet {
+            guard showsPlayFrame != oldValue else { return }
+            layer?.borderWidth = showsPlayFrame ? 2 : 0
+            layer?.borderColor = showsPlayFrame ? DS.Color.brandAccent.nsColor.cgColor : nil
+        }
+    }
     /// How many times a surface was created for this view. Hiding a panel
     /// must not change it.
     private(set) var attachCount = 0
@@ -134,7 +149,10 @@ final class MetalViewportView: NSView {
             try session.tick()
         } catch {
             report(error)
+            return
         }
+        // A click or a finished drag may have changed the selection or the scene.
+        model?.poll()
     }
 
     private func report(_ error: Error) {
@@ -162,6 +180,18 @@ final class MetalViewportView: NSView {
         send { try session.pointerButton(button, pressed: pressed) }
     }
 
+    // The engine needs the pointer position without a button down, to light
+    // up the gizmo handle under it.
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
+    }
+
+    override func mouseMoved(with event: NSEvent) { forwardPosition(event) }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         forwardButton(.primary, pressed: true, event)
@@ -184,6 +214,37 @@ final class MetalViewportView: NSView {
             try session.scroll(
                 dx: Float(event.scrollingDeltaX * scale), dy: Float(event.scrollingDeltaY * scale))
         }
+    }
+
+    // MARK: Keyboard
+
+    /// Single keys act only while the viewport has the keyboard: typing "w"
+    /// in a text field never changes the tool.
+    static let keyCommands: [String: String] = [
+        "q": "tool.select", "w": "tool.move", "e": "tool.rotate", "r": "tool.scale", "f": "object.focus",
+    ]
+
+    override func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control])
+        guard modifiers.isEmpty, let commands else {
+            super.keyDown(with: event)
+            return
+        }
+        switch event.keyCode {
+        case 53:  // Escape: abandon the drag in progress
+            model?.cancelInteraction()
+            return
+        case 51, 117:  // Delete, Forward Delete
+            commands.perform("edit.delete")
+            return
+        default:
+            break
+        }
+        if let key = event.charactersIgnoringModifiers?.lowercased(), let id = Self.keyCommands[key] {
+            commands.perform(id)
+            return
+        }
+        super.keyDown(with: event)
     }
 
     override func magnify(with event: NSEvent) {

@@ -85,16 +85,180 @@ final class ProjectTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
+    /// Writes a template folder. `edit` can damage the manifest before it is written.
+    @discardableResult
+    private func writeTemplate(
+        _ id: String = "empty-3d", available: Bool = true, edit: (inout [String: Any]) -> Void = { _ in }
+    ) throws -> URL {
+        let root = folder.appendingPathComponent("templates/\(id)")
+        var manifest: [String: Any] = [
+            "schemaVersion": 1, "id": id, "name": "Empty 3D", "description": "A camera and a light.",
+            "category": "Blank", "version": "1.2.0", "availability": available ? "available" : "comingSoon",
+            "order": 0, "symbol": "cube.transparent",
+        ]
+        if available {
+            manifest["requires"] = ["sceneSchemaVersion": 1]
+            manifest["startScene"] = "scenes/Main.scene.json"
+            manifest["licenses"] = [["name": "MIT", "file": "LICENSES/MIT.txt", "covers": "Everything"]]
+            let project = root.appendingPathComponent("project")
+            try FileManager.default.createDirectory(
+                at: project.appendingPathComponent("scenes"), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: project.appendingPathComponent("LICENSES"), withIntermediateDirectories: true)
+            try #"{"schemaVersion":1,"name":"Empty 3D","mainScene":"scenes/Main.scene.json"}"#
+                .write(to: project.appendingPathComponent("project.json"), atomically: true, encoding: .utf8)
+            try #"{"schemaVersion":1,"id":"scene-main","name":"Main","objects":[]}"#
+                .write(to: project.appendingPathComponent("scenes/Main.scene.json"), atomically: true, encoding: .utf8)
+            try "MIT".write(to: project.appendingPathComponent("LICENSES/MIT.txt"), atomically: true, encoding: .utf8)
+        } else {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        }
+        edit(&manifest)
+        try JSONSerialization.data(withJSONObject: manifest, options: [.sortedKeys])
+            .write(to: root.appendingPathComponent("template.json"))
+        return root
+    }
+
+    private var library: TemplateLibrary {
+        TemplateLibrary(directory: folder.appendingPathComponent("templates"))
+    }
+
     private func makeTemplate() throws -> ProjectTemplate {
-        let root = folder.appendingPathComponent("templates/empty-3d")
-        try FileManager.default.createDirectory(
-            at: root.appendingPathComponent("scenes"), withIntermediateDirectories: true)
-        try #"{"schemaVersion":1,"name":"Empty 3D","mainScene":"scenes/Main.scene.json"}"#
-            .write(to: root.appendingPathComponent("project.json"), atomically: true, encoding: .utf8)
-        try "{}".write(to: root.appendingPathComponent("scenes/Main.scene.json"), atomically: true, encoding: .utf8)
-        let library = TemplateLibrary(directory: folder.appendingPathComponent("templates"))
+        try writeTemplate()
+        XCTAssertEqual(library.issues, [])
         XCTAssertEqual(library.templates.map(\.title), ["Empty 3D"])
-        return try XCTUnwrap(library.templates.first)
+        return try XCTUnwrap(library.available.first)
+    }
+
+    /// Every file under a folder with its content, to prove nothing changed.
+    private func contents(of root: URL) throws -> [String: Data] {
+        var result: [String: Data] = [:]
+        let walker = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
+        for case let url as URL in walker where !url.hasDirectoryPath {
+            result[String(url.standardizedFileURL.path.dropFirst(root.standardizedFileURL.path.count))] = try Data(contentsOf: url)
+        }
+        return result
+    }
+
+    // MARK: Templates
+
+    func testShippedTemplatesAreAllValid() throws {
+        let repo = try XCTUnwrap(ProcessInfo.processInfo.environment["D2O_REPO_ROOT"], "run with scripts/build-studio.sh test")
+        let shipped = TemplateLibrary(directory: URL(fileURLWithPath: repo).appendingPathComponent("templates"))
+        XCTAssertEqual(shipped.issues, [])
+        XCTAssertEqual(
+            shipped.templates.map(\.id), ["empty-3d", "first-person", "third-person", "top-down", "platformer", "isometric"])
+        XCTAssertTrue(shipped.available.contains { $0.id == "empty-3d" })
+        // Platformer and Isometric are announced, never selectable.
+        XCTAssertFalse(shipped.available.contains { ["platformer", "isometric"].contains($0.id) })
+        for template in shipped.available {
+            XCTAssertEqual(ProjectVerifier.problems(in: try XCTUnwrap(template.projectURL)), [], template.id)
+        }
+    }
+
+    func testComingSoonTemplateIsListedButCannotCreateAProject() throws {
+        try writeTemplate()
+        try writeTemplate("platformer", available: false) { $0["order"] = 4 }
+        XCTAssertEqual(library.templates.map(\.id), ["empty-3d", "platformer"])
+        XCTAssertEqual(library.available.map(\.id), ["empty-3d"])
+        let soon = try XCTUnwrap(library.templates.last)
+        XCTAssertNil(soon.projectURL)
+        XCTAssertThrowsError(try ProjectCreator.create(name: "Jumper", in: folder, from: soon)) { error in
+            XCTAssertEqual(error as? ProjectError, .templateUnavailable("Empty 3D"))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("Jumper").path))
+    }
+
+    func testDamagedTemplatesAreLeftOutWithAReason() throws {
+        let cases: [(String, (inout [String: Any]) -> Void, String)] = [
+            ("newer", { $0["schemaVersion"] = 2 }, "newer version"),
+            ("wrong-id", { $0["id"] = "something-else" }, "differs from its folder name"),
+            ("no-scene", { $0["startScene"] = "scenes/Other.scene.json" }, "start scene differs"),
+            ("escapes", { $0["preview"] = "../../secret.png" }, "stay inside the template"),
+            ("no-preview", { $0["preview"] = "preview.png" }, "preview"),
+            ("no-license", { $0["licenses"] = [[String: String]]() }, "license"),
+            ("lost-license", { $0["licenses"] = [["name": "MIT", "file": "LICENSES/GONE.txt", "covers": "x"]] }, "GONE.txt"),
+            ("future-scene", { $0["requires"] = ["sceneSchemaVersion": 99] }, "newer version"),
+            ("no-name", { $0["name"] = " " }, "no name"),
+        ]
+        for (id, damage, _) in cases {
+            try writeTemplate(id) { manifest in
+                manifest["id"] = id
+                damage(&manifest)
+            }
+        }
+        let corrupt = folder.appendingPathComponent("templates/corrupt")
+        try FileManager.default.createDirectory(at: corrupt, withIntermediateDirectories: true)
+        try "{ not json".write(to: corrupt.appendingPathComponent("template.json"), atomically: true, encoding: .utf8)
+        try FileManager.default.createDirectory(
+            at: folder.appendingPathComponent("templates/empty-folder"), withIntermediateDirectories: true)
+        try writeTemplate("good") { $0["id"] = "good" }
+
+        let read = library
+        XCTAssertEqual(read.templates.map(\.id), ["good"], "only the sound template is offered")
+        for (id, _, expected) in cases {
+            let issue = try XCTUnwrap(read.issues.first { $0.folder == id }, id)
+            XCTAssertTrue(issue.reason.contains(expected), "\(id): \(issue.reason)")
+        }
+        XCTAssertTrue(try XCTUnwrap(read.issues.first { $0.folder == "corrupt" }).reason.contains("cannot be read"))
+        XCTAssertTrue(try XCTUnwrap(read.issues.first { $0.folder == "empty-folder" }).reason.contains("no template.json"))
+    }
+
+    func testATemplateWhoseModelIsMissingIsRefused() throws {
+        let root = try writeTemplate()
+        let scene = #"{"schemaVersion":1,"id":"s","name":"Main","objects":[{"id":"00000000-0000-0000-0000-000000000001","name":"Rock","parent":null,"active":true,"components":{"MeshRenderer":{"mesh":{"model":"models/rock.glb"},"color":[1,1,1,1]}}}]}"#
+        try scene.write(to: root.appendingPathComponent("project/scenes/Main.scene.json"), atomically: true, encoding: .utf8)
+        XCTAssertTrue(try XCTUnwrap(library.issues.first).reason.contains("models/rock.glb"))
+        let models = root.appendingPathComponent("project/assets/models")
+        try FileManager.default.createDirectory(at: models, withIntermediateDirectories: true)
+        try Data("glb".utf8).write(to: models.appendingPathComponent("rock.glb"))
+        XCTAssertEqual(library.issues, [])
+    }
+
+    func testTwoProjectsFromOneTemplateAreIndependentAndTheTemplateIsUntouched() throws {
+        let template = try makeTemplate()
+        let before = try contents(of: template.directory)
+        let first = try ProjectCreator.create(name: "First", in: folder, from: template)
+        let second = try ProjectCreator.create(name: "Second", in: folder, from: template)
+        try "changed".write(to: first.appendingPathComponent("scenes/Main.scene.json"), atomically: true, encoding: .utf8)
+        try FileManager.default.removeItem(at: first.appendingPathComponent("LICENSES/MIT.txt"))
+
+        XCTAssertEqual(try contents(of: template.directory), before, "the template is never modified")
+        XCTAssertEqual(ProjectVerifier.problems(in: second), [])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: second.appendingPathComponent("LICENSES/MIT.txt").path))
+        let manifest = try ProjectManifest.read(from: second)
+        XCTAssertEqual(manifest.name, "Second")
+        XCTAssertEqual(manifest.template, .init(id: "empty-3d", version: "1.2.0"))
+        // No template.json in the project: it is a project, not a template.
+        XCTAssertFalse(FileManager.default.fileExists(atPath: second.appendingPathComponent("template.json").path))
+    }
+
+    func testCreationInAFolderWithoutWritePermissionFailsCleanly() throws {
+        let template = try makeTemplate()
+        let locked = folder.appendingPathComponent("locked")
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+        XCTAssertThrowsError(try ProjectCreator.create(name: "Game", in: locked, from: template)) { error in
+            XCTAssertEqual(error as? ProjectError, .notWritable(locked))
+            XCTAssertTrue(error.localizedDescription.contains("permission"))
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: locked.path), [])
+    }
+
+    func testATemplateDamagedAfterLaunchCreatesNothing() throws {
+        let template = try makeTemplate()
+        try FileManager.default.removeItem(at: template.directory.appendingPathComponent("project/scenes/Main.scene.json"))
+        XCTAssertThrowsError(try ProjectCreator.create(name: "Game", in: folder, from: template)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("Nothing was created"), error.localizedDescription)
+        }
+        let left = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0 != "templates" }
+        XCTAssertEqual(left, [], "no project and no staging folder")
+    }
+
+    func testSafeRelativePaths() {
+        for good in ["preview.png", "scenes/Main.scene.json", "a/b/c.txt"] { XCTAssertTrue(TemplateLibrary.isSafeRelative(good), good) }
+        for bad in ["", "/etc/passwd", "../x", "a/../../x", "~/x", "a//b"] { XCTAssertFalse(TemplateLibrary.isSafeRelative(bad), bad) }
     }
 
     func testCreateCopiesTheTemplateAndNamesTheProject() throws {
@@ -104,7 +268,7 @@ final class ProjectTests: XCTestCase {
         XCTAssertEqual(try ProjectManifest.read(from: created).name, "Île déserte")
         XCTAssertTrue(FileManager.default.fileExists(atPath: created.appendingPathComponent("scenes/Main.scene.json").path))
         // The template itself is untouched.
-        XCTAssertEqual(try ProjectManifest.read(from: template.url).name, "Empty 3D")
+        XCTAssertEqual(try ProjectManifest.read(from: try XCTUnwrap(template.projectURL)).name, "Empty 3D")
     }
 
     func testCreateNeverOverwrites() throws {
@@ -200,7 +364,7 @@ final class ProjectTests: XCTestCase {
 
 final class SceneSnapshotTests: XCTestCase {
     private let json = """
-        {"revision":3,"project":{"schemaVersion":1,"name":"Demo","mainScene":"scenes/Main.scene.json"},
+        {"revision":3,"modified":true,"undoLabel":"Rename","redoLabel":null,"project":{"schemaVersion":1,"name":"Demo","mainScene":"scenes/Main.scene.json"},
          "scene":{"schemaVersion":1,"id":"scene-main","name":"Main","objects":[
           {"id":"00000000-0000-0000-0000-000000000001","name":"Rig","parent":null,"active":true,
            "components":{"Transform":{"position":[1,2,3],"rotation":[0,0.7071068,0,0.7071068],"scale":[1,1,1]}}},
@@ -272,9 +436,9 @@ final class SceneSnapshotTests: XCTestCase {
     }
 
     func testNumberFormatting() {
-        XCTAssertEqual(Vector3Value.format(-0.00001), "0")
-        XCTAssertEqual(Vector3Value.format(1.23456), "1.235")
-        XCTAssertEqual(Vector3Value.format(12000), "12000")
+        XCTAssertEqual(DS.formatNumber(-0.00001), "0")
+        XCTAssertEqual(DS.formatNumber(1.23456), "1.235")
+        XCTAssertEqual(DS.formatNumber(12000), "12000")
     }
 
     func testKnownComponentsGetLabelsAndUnits() throws {
@@ -305,5 +469,353 @@ final class SceneSnapshotTests: XCTestCase {
         XCTAssertEqual(ComponentPresentation.humanize("MeshRenderer"), "Mesh Renderer")
         XCTAssertEqual(ComponentPresentation.humanize("rigid_body"), "Rigid Body")
         XCTAssertEqual(ComponentPresentation.humanize("dynamic"), "Dynamic")
+    }
+}
+
+final class SceneCommandTests: XCTestCase {
+    private let a = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+    private let b = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
+
+    private func object(_ transaction: SceneTransaction) throws -> [String: Any] {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: Data(try transaction.json().utf8)) as? [String: Any])
+    }
+
+    func testTransactionMatchesTheEngineFormat() throws {
+        let root = try object(
+            SceneTransaction("Move", [.setProperty(a, component: "Transform", path: ["position", "0"], value: .number(2.5))]))
+        XCTAssertEqual(root["label"] as? String, "Move")
+        let command = try XCTUnwrap((root["commands"] as? [[String: Any]])?.first)
+        XCTAssertEqual(command["type"] as? String, "setProperty")
+        XCTAssertEqual(command["id"] as? String, a.uuidString)
+        XCTAssertEqual(command["path"] as? [String], ["position", "0"])
+        XCTAssertEqual(command["value"] as? Double, 2.5)
+    }
+
+    func testEveryCommandCarriesItsType() throws {
+        let commands: [(SceneCommand, String)] = [
+            (.createObject(name: "Cube", parent: nil, components: [:]), "createObject"),
+            (.deleteObjects([a]), "deleteObjects"), (.duplicateObjects([a, b]), "duplicateObjects"),
+            (.rename(a, "Box"), "rename"), (.setActive(a, false), "setActive"),
+            (.reparent(a, parent: b, before: nil), "reparent"),
+            (.addComponent(a, component: "Camera", value: nil), "addComponent"),
+            (.removeComponent(a, component: "Camera"), "removeComponent"),
+        ]
+        for (command, type) in commands {
+            let encoded = try XCTUnwrap((try object(SceneTransaction("x", [command]))["commands"] as? [[String: Any]])?.first)
+            XCTAssertEqual(encoded["type"] as? String, type)
+        }
+        // A root parent is written as null, not left out: the engine reads it either way.
+        let reparent = try object(SceneTransaction("x", [.reparent(a, parent: nil, before: nil)]))
+        let fields = try XCTUnwrap((reparent["commands"] as? [[String: Any]])?.first)
+        XCTAssertTrue(fields["parent"] is NSNull)
+        let add = try object(SceneTransaction("x", [.addComponent(a, component: "Camera", value: nil)]))
+        XCTAssertNil(((add["commands"] as? [[String: Any]])?.first)?["value"])
+    }
+
+    func testResultDecodes() throws {
+        let result = try TransactionResult.decode(#"{"revision":4,"created":["\#(a.uuidString)"],"deleted":[]}"#)
+        XCTAssertEqual(result, TransactionResult(revision: 4, created: [a], deleted: []))
+    }
+
+    func testPresetsAreDistinctAndModelsAreNamedAfterTheFile() {
+        XCTAssertEqual(Set(ObjectPreset.all.map(\.id)).count, ObjectPreset.all.count)
+        let model = ObjectPreset.model(path: "models/Old Tree.glb")
+        XCTAssertEqual(model.title, "Old Tree")
+        XCTAssertEqual(model.components["MeshRenderer"]?.value(at: ["mesh", "model"]), .string("models/Old Tree.glb"))
+    }
+
+    func testJSONValueRoundTripsAndWalksPaths() throws {
+        let text = #"{"a":[1,{"b":true}],"c":null,"d":"x"}"#
+        let value = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+        XCTAssertEqual(value.value(at: ["a", "1", "b"]), .bool(true))
+        XCTAssertEqual(value.value(at: ["a", "0"])?.number, 1)
+        XCTAssertNil(value.value(at: ["a", "7"]))
+        XCTAssertNil(value.value(at: ["d", "x"]))
+        let again = try JSONDecoder().decode(JSONValue.self, from: try JSONEncoder().encode(value))
+        XCTAssertEqual(again, value)
+    }
+
+    func testNumberParsing() {
+        XCTAssertEqual(DS.parseNumber(" 2,5 "), 2.5)
+        XCTAssertEqual(DS.parseNumber("-0.125"), -0.125)
+        XCTAssertEqual(DS.parseNumber("1e2"), 100)
+        for bad in ["", "abc", "1.2.3", "nan", "inf", "1 000"] { XCTAssertNil(DS.parseNumber(bad), bad) }
+    }
+}
+
+final class SceneOrderTests: XCTestCase {
+    private func id(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", n))! }
+
+    /// A(1) > B(2) > C(3); D(4); E(5)
+    private func snapshot() throws -> SceneSnapshot {
+        func object(_ n: Int, _ name: String, _ parent: Int?) -> String {
+            let parentText = parent.map { "\"\(id($0).uuidString)\"" } ?? "null"
+            return "{\"id\":\"\(id(n).uuidString)\",\"name\":\"\(name)\",\"parent\":\(parentText),\"active\":true,\"components\":{}}"
+        }
+        let objects = [object(1, "A", nil), object(2, "B", 1), object(3, "C", 2), object(4, "D", nil), object(5, "E", nil)]
+        return try SceneSnapshot.decode(
+            "{\"revision\":0,\"modified\":false,\"undoLabel\":null,\"redoLabel\":null,\"project\":{\"name\":\"P\"},"
+                + "\"scene\":{\"id\":\"s\",\"name\":\"Main\",\"objects\":[\(objects.joined(separator: ","))]}}")
+    }
+
+    func testRootsDropDescendantsOfSelectedObjects() throws {
+        let scene = try snapshot()
+        XCTAssertEqual(scene.roots(of: [id(3), id(1), id(4)]), [id(1), id(4)])
+        XCTAssertEqual(scene.roots(of: [id(3), id(2)]), [id(2)])
+        XCTAssertEqual(scene.roots(of: [id(3)]), [id(3)])
+    }
+
+    func testMoveUpAndDownAmongSiblings() throws {
+        let scene = try snapshot()
+        XCTAssertNil(scene.moveCommand(id(1), up: true))
+        XCTAssertEqual(scene.moveCommand(id(4), up: true), .reparent(id(4), parent: nil, before: id(1)))
+        XCTAssertEqual(scene.moveCommand(id(1), up: false), .reparent(id(1), parent: nil, before: id(5)))
+        XCTAssertEqual(scene.moveCommand(id(4), up: false), .reparent(id(4), parent: nil, before: nil))
+        XCTAssertNil(scene.moveCommand(id(5), up: false))
+        XCTAssertNil(scene.moveCommand(id(3), up: true), "an only child cannot move")
+    }
+
+    func testSnapshotCarriesTheEditState() throws {
+        let scene = try snapshot()
+        XCTAssertFalse(scene.modified)
+        XCTAssertNil(scene.undoLabel)
+    }
+}
+
+final class CatalogTests: XCTestCase {
+    private let json = """
+        {"version":1,"components":[
+          {"name":"Transform","title":"Transform","category":"General","description":"Place.","default":{},"requires":[],"removable":false,
+           "fields":[{"path":["position"],"label":"Position","kind":"vector3","unit":""},
+                     {"path":["rotationDegrees"],"label":"Rotation","kind":"rotationDegrees"}]},
+          {"name":"Camera","title":"Camera","category":"Rendering","description":"The point of view.","default":{"fovY":0.785},"requires":[],"removable":true,
+           "fields":[{"path":["fovY"],"label":"Field of View","kind":"angle"},
+                     {"path":["near"],"label":"Near","kind":"number","unit":"m","min":0.001},
+                     {"path":["later"],"label":"Later","kind":"hologram"}]},
+          {"name":"Collider","title":"Collider","category":"Physics","description":"Shape.","default":{},"requires":[],"removable":true,
+           "fields":[{"path":["shape"],"label":"Shape","kind":"variant","options":[
+               {"key":"box","label":"Box","default":{"size":[1,1,1]},"fields":[{"path":["size"],"label":"Size","kind":"vector3","unit":"m"}]}]},
+             {"path":["sensor"],"label":"Sensor","kind":"bool"}]},
+          {"name":"RigidBody","title":"Rigid Body","category":"Physics","description":"Moves.","default":{},"requires":["Collider"],"removable":true,
+           "fields":[{"path":["type"],"label":"Body Type","kind":"choice","options":[{"value":"dynamic","label":"Dynamic"}]}]}
+        ]}
+        """
+
+    func testDecodesEveryKindAndKeepsUnknownOnes() throws {
+        let catalog = try ComponentCatalog.decode(json)
+        XCTAssertEqual(catalog.components.count, 4)
+        let camera = try XCTUnwrap(catalog.component("Camera"))
+        XCTAssertEqual(camera.fields[0].kind, .angle)
+        XCTAssertEqual(camera.fields[1].kind, .number(unit: "m", min: 0.001))
+        XCTAssertEqual(camera.fields[2].kind, .unknown("hologram"))
+        guard case .variant(let options) = try XCTUnwrap(catalog.component("Collider")).fields[0].kind else {
+            return XCTFail("shape should be a variant")
+        }
+        XCTAssertEqual(options.first?.fields.first?.kind, .vector3(unit: "m"))
+        XCTAssertEqual(catalog.component("RigidBody")?.requires, ["Collider"])
+    }
+
+    func testAddableLeavesOutWhatIsPresentAndWhatCannotBeRemoved() throws {
+        let catalog = try ComponentCatalog.decode(json)
+        let groups = catalog.addable(to: ["Transform", "Camera"])
+        XCTAssertEqual(groups.map(\.category), ["Physics"])
+        XCTAssertEqual(groups.first?.items.map(\.name), ["Collider", "RigidBody"])
+        XCTAssertEqual(catalog.addable(to: [], matching: "view").flatMap(\.items).map(\.name), ["Camera"])
+        XCTAssertTrue(catalog.addable(to: [], matching: "zzz").isEmpty)
+    }
+
+    func testBehaviorMetadataAndSynonymSearch() throws {
+        let json = """
+            {"version":2,"components":[
+              {"id":"d2o.health","version":1,"name":"Health","title":"Health","category":"Combat","description":"Hit points.",
+               "default":{"max":100},"requires":[],"removable":true,"behavior":true,"synonyms":["hp","life"],
+               "fields":[{"path":["max"],"label":"Maximum","kind":"number","unit":"","min":0.001}],
+               "live":[{"key":"current","label":"Current","unit":""}],
+               "events":[{"id":"died","label":"On Died","description":"Zero.","parameters":[]}],
+               "actions":[{"id":"damage","label":"Damage","description":"Hit.","parameters":[{"name":"amount","label":"Amount","kind":"number"}]}]}
+            ]}
+            """
+        let catalog = try ComponentCatalog.decode(json)
+        let health = try XCTUnwrap(catalog.component("Health"))
+        XCTAssertEqual(health.stableID, "d2o.health")
+        XCTAssertTrue(health.behavior)
+        XCTAssertEqual(health.live.map(\.key), ["current"])
+        XCTAssertEqual(health.events.map(\.id), ["died"])
+        XCTAssertEqual(health.actions.first?.parameters.first?.name, "amount")
+        XCTAssertEqual(catalog.addable(to: [], matching: "hp").flatMap(\.items).map(\.name), ["Health"])
+        // The older catalog shape still decodes, with plain defaults.
+        let old = try ComponentCatalog.decode(self.json)
+        XCTAssertFalse(try XCTUnwrap(old.component("Camera")).behavior)
+        XCTAssertEqual(old.component("Camera")?.stableID, "Camera")
+    }
+
+    func testSharedValue() {
+        XCTAssertEqual(SharedValue([1.0, 1.0]), .same(1.0))
+        XCTAssertEqual(SharedValue([1.0, 2.0]), .mixed)
+        XCTAssertEqual(SharedValue<Double>([1.0, nil]), .missing)
+        XCTAssertEqual(SharedValue<Double>([]), .missing)
+    }
+}
+
+final class AssetTests: XCTestCase {
+    private var project: URL!
+    private var outside: URL!
+
+    override func setUpWithError() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("d2o assets \(UUID().uuidString)")
+        project = base.appendingPathComponent("Game")
+        outside = base.appendingPathComponent("Downloads")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: project.deletingLastPathComponent())
+    }
+
+    func testImportCopiesWithoutOverwriting() throws {
+        let source = outside.appendingPathComponent("gem.glb")
+        try Data("one".utf8).write(to: source)
+        XCTAssertEqual(try AssetLibrary.importModel(from: source, projectRoot: project), "models/gem.glb")
+        try Data("two".utf8).write(to: source)
+        XCTAssertEqual(try AssetLibrary.importModel(from: source, projectRoot: project), "models/gem 2.glb")
+        let models = project.appendingPathComponent("assets/models")
+        XCTAssertEqual(try String(contentsOf: models.appendingPathComponent("gem.glb"), encoding: .utf8), "one")
+        XCTAssertEqual(try String(contentsOf: models.appendingPathComponent("gem 2.glb"), encoding: .utf8), "two")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path), "the source stays")
+        // A file already in the project is not copied onto itself.
+        XCTAssertEqual(
+            try AssetLibrary.importModel(from: models.appendingPathComponent("gem.glb"), projectRoot: project), "models/gem.glb")
+        XCTAssertEqual(AssetLibrary.list(projectRoot: project).map(\.path), ["models/gem 2.glb", "models/gem.glb"])
+    }
+
+    func testOtherFormatsAreRefusedWithAReason() throws {
+        let gltf = outside.appendingPathComponent("scene.gltf")
+        try Data("{}".utf8).write(to: gltf)
+        XCTAssertThrowsError(try AssetLibrary.importModel(from: gltf, projectRoot: project)) { error in
+            XCTAssertEqual(error as? AssetError, .unsupported("scene.gltf"))
+            XCTAssertTrue(error.localizedDescription.contains(".glb"))
+        }
+        XCTAssertThrowsError(
+            try AssetLibrary.importModel(from: outside.appendingPathComponent("missing.glb"), projectRoot: project))
+        XCTAssertEqual(AssetLibrary.list(projectRoot: project), [])
+    }
+
+    func testListSkipsHiddenFilesAndTellsKinds() throws {
+        let assets = project.appendingPathComponent("assets")
+        try FileManager.default.createDirectory(at: assets.appendingPathComponent("textures"), withIntermediateDirectories: true)
+        try Data().write(to: assets.appendingPathComponent("textures/wall.PNG"))
+        try Data().write(to: assets.appendingPathComponent(".DS_Store"))
+        try Data().write(to: assets.appendingPathComponent("notes.txt"))
+        let items = AssetLibrary.list(projectRoot: project)
+        XCTAssertEqual(items.map(\.path), ["notes.txt", "textures/wall.PNG"])
+        XCTAssertEqual(items.map(\.kind), [.other, .image])
+    }
+}
+
+final class NumberRuleTests: XCTestCase {
+    func testAcceptsNumbersAndExplainsRefusals() {
+        XCTAssertEqual(NumberRule().check("-3,5"), .success(-3.5))
+        XCTAssertEqual(NumberRule().check("fast"), .failure(.notANumber))
+        XCTAssertEqual(NumberRule(minimum: 0.001).check("0"), .failure(.belowMinimum(0.001)))
+        XCTAssertEqual(NumberRule(minimum: 0).check("0"), .success(0))
+        XCTAssertEqual(NumberProblem.belowMinimum(0.5).message, "The smallest value is 0.5.")
+    }
+}
+
+final class GameExporterTests: XCTestCase {
+    private var folder: URL!
+    private var project: URL!
+    private var runtime: URL!
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("d2o export \(UUID().uuidString)")
+        project = folder.appendingPathComponent("My Île")
+        try FileManager.default.createDirectory(at: project.appendingPathComponent("scenes"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: project.appendingPathComponent("assets/models"), withIntermediateDirectories: true)
+        try #"{"schemaVersion":1,"name":"My Île","mainScene":"scenes/Main.scene.json"}"#
+            .write(to: project.appendingPathComponent("project.json"), atomically: true, encoding: .utf8)
+        try #"{"schemaVersion":1,"id":"s","name":"Main","objects":[]}"#
+            .write(to: project.appendingPathComponent("scenes/Main.scene.json"), atomically: true, encoding: .utf8)
+        try Data("glb".utf8).write(to: project.appendingPathComponent("assets/models/rock.glb"))
+        try Data("x".utf8).write(to: project.appendingPathComponent(".DS_Store"))
+        runtime = folder.appendingPathComponent("player")
+        try "#!/bin/sh\nexit 0\n".write(to: runtime, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: runtime.path)
+    }
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func exists(_ url: URL, _ path: String) -> Bool {
+        FileManager.default.fileExists(atPath: url.appendingPathComponent(path).path)
+    }
+
+    func testExportBuildsAStandaloneBundle() throws {
+        let app = folder.appendingPathComponent("My Île.app")
+        var signed: URL?
+        try GameExporter.export(project: project, to: app, runtime: runtime) { signed = $0 }
+        XCTAssertNotNil(signed, "the bundle is signed before it is moved into place")
+        XCTAssertTrue(exists(app, "Contents/MacOS/my-ile"))
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: app.appendingPathComponent("Contents/MacOS/my-ile").path))
+        XCTAssertTrue(exists(app, "Contents/Resources/project/project.json"))
+        XCTAssertTrue(exists(app, "Contents/Resources/project/scenes/Main.scene.json"))
+        XCTAssertTrue(exists(app, "Contents/Resources/project/assets/models/rock.glb"))
+        XCTAssertFalse(exists(app, "Contents/Resources/project/.DS_Store"), "hidden files stay behind")
+        XCTAssertTrue(GameExporter.isExportedGame(app))
+        let plist = try XCTUnwrap(
+            PropertyListSerialization.propertyList(
+                from: Data(contentsOf: app.appendingPathComponent("Contents/Info.plist")), format: nil) as? [String: Any])
+        XCTAssertEqual(plist["CFBundleExecutable"] as? String, "my-ile")
+        XCTAssertEqual(plist["CFBundleName"] as? String, "My Île")
+        XCTAssertEqual(plist["CFBundleIdentifier"] as? String, "com.d2o.game.my-ile")
+        // The project is untouched and no staging folder is left.
+        XCTAssertTrue(exists(project, ".DS_Store"))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.contains(".exporting-") }, [])
+    }
+
+    func testExportReplacesItsOwnGameButNeverSomethingElse() throws {
+        let app = folder.appendingPathComponent("Game.app")
+        try GameExporter.export(project: project, to: app, runtime: runtime) { _ in }
+        try Data("new".utf8).write(to: project.appendingPathComponent("assets/models/tree.glb"))
+        try GameExporter.export(project: project, to: app, runtime: runtime) { _ in }
+        XCTAssertTrue(exists(app, "Contents/Resources/project/assets/models/tree.glb"))
+
+        let foreign = folder.appendingPathComponent("Photos.app")
+        try FileManager.default.createDirectory(at: foreign.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        try "mine".write(to: foreign.appendingPathComponent("Contents/keep.txt"), atomically: true, encoding: .utf8)
+        XCTAssertThrowsError(try GameExporter.export(project: project, to: foreign, runtime: runtime) { _ in }) { error in
+            XCTAssertEqual(error as? ExportError, .destinationTaken(foreign))
+        }
+        XCTAssertTrue(exists(foreign, "Contents/keep.txt"))
+    }
+
+    func testExportFailsCleanly() throws {
+        let app = folder.appendingPathComponent("Game.app")
+        XCTAssertThrowsError(try GameExporter.export(project: project, to: app, runtime: nil)) {
+            XCTAssertEqual($0 as? ExportError, .runtimeMissing)
+        }
+        XCTAssertThrowsError(
+            try GameExporter.export(project: project, to: app, runtime: folder.appendingPathComponent("nope"))
+        ) { XCTAssertEqual($0 as? ExportError, .runtimeMissing) }
+
+        // Signing fails: nothing is left at the destination.
+        struct Refused: Error {}
+        XCTAssertThrowsError(try GameExporter.export(project: project, to: app, runtime: runtime) { _ in throw Refused() })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: app.path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.contains(".exporting-") }, [])
+
+        try FileManager.default.removeItem(at: project.appendingPathComponent("scenes/Main.scene.json"))
+        XCTAssertThrowsError(try GameExporter.export(project: project, to: app, runtime: runtime) { _ in }) { error in
+            XCTAssertTrue(error.localizedDescription.contains("main scene"), error.localizedDescription)
+        }
+    }
+
+    func testSlug() {
+        XCTAssertEqual(GameExporter.slug("My Île déserte!"), "my-ile-deserte")
+        XCTAssertEqual(GameExporter.slug("  "), "game")
+        XCTAssertEqual(GameExporter.slug("STARHOP 2"), "starhop-2")
+        XCTAssertEqual(GameExporter.slug("日本"), "game")
     }
 }

@@ -16,12 +16,20 @@ use bevy::window::{
     ExitCondition, PresentMode, PrimaryWindow, RawHandleWrapper, WindowCreated, WindowResized,
     WindowResolution, WindowScaleFactorChanged, WindowWrapper,
 };
+use engine_core::commands::{Outcome, SceneCommand};
+use engine_core::components::{CameraData, ComponentData, TransformData};
+use engine_core::{ProjectFile, SceneEditor, Uuid, io};
 use engine_runtime::{
-    ObjectId, ObjectIndex, SceneDocument, ScenePlugin, SceneState, SimulationPlugin,
-    SimulationStats,
+    BehaviorsPlugin, ObjectId, ObjectIndex, SceneDocument, ScenePlugin, SceneState,
+    SimulationPlugin, behaviors, respawn_scene,
 };
+use serde_json::json;
 
-use crate::camera::{OrbitCamera, drive_orbit_camera};
+use crate::camera::OrbitCamera;
+use crate::tools::{
+    EditorTools, OverlayGizmos, Space, Tool, configure_gizmos, draw_editor_overlay,
+    drive_editor_input,
+};
 use crate::viewport::{HostView, ViewportInput, ViewportInputQueue, ViewportSize};
 
 /// Logging is process-wide: only the first session of a process installs it.
@@ -40,7 +48,6 @@ const TIMING_WINDOW: usize = 240;
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct SessionStats {
     pub ticks: u64,
-    pub fixed_ticks: u64,
     pub objects: u32,
     pub tick_ms_p50: f32,
     pub tick_ms_p95: f32,
@@ -48,16 +55,59 @@ pub struct SessionStats {
     pub viewport_attached: bool,
     pub viewport_width_px: u32,
     pub viewport_height_px: u32,
-    /// Changes whenever the scene document does. See [`EditorSession::scene_snapshot_json`].
+}
+
+/// What the host checks after every tick to know what to refresh. Reading it
+/// costs nothing: it is a handful of counters and flags.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EditorState {
+    /// Changes whenever the scene document does, undo and redo included.
     pub scene_revision: u64,
+    /// Changes whenever the selection does, from the host or from a click.
+    pub selection_revision: u64,
+    /// The scene differs from the file on disk.
+    pub modified: bool,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    pub tool: Tool,
+    pub space: Space,
+    /// A gizmo handle is being dragged.
+    pub dragging: bool,
+    /// Axis of the handle under the pointer: 0 for X, 1 for Y, 2 for Z.
+    pub hovered_axis: Option<u8>,
+    pub play: PlayState,
+    pub grid: bool,
+}
+
+/// Whether the game is running in the viewport.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PlayState {
+    #[default]
+    Stopped,
+    Playing,
+    Paused,
+}
+
+/// The running game: a world of its own, made from a copy of the scene. The
+/// editing world is never touched by it, so Stop has nothing to undo.
+struct PlayWorld {
+    app: App,
+    paused: bool,
 }
 
 pub struct EditorSession {
     app: App,
     project_root: PathBuf,
+    project: ProjectFile,
+    scene_path: PathBuf,
+    editor: SceneEditor,
+    /// The viewport window, in the world that is drawing: the game while it
+    /// runs, the editing world otherwise.
     window: Option<Entity>,
     // Keeps the wrapper alive as long as the renderer may hold the handle.
     host_view: Option<WindowWrapper<HostView>>,
+    viewport_size: Option<ViewportSize>,
+    play: Option<PlayWorld>,
     ticks: u64,
     timings: VecDeque<Duration>,
 }
@@ -75,61 +125,49 @@ impl EditorSession {
             ));
         }
 
-        let mut plugins = DefaultPlugins
-            .set(WindowPlugin {
-                primary_window: None,
-                exit_condition: ExitCondition::DontExit,
-                close_when_requested: false,
-                ..default()
-            })
-            .set(AssetPlugin {
-                file_path: project_root.join("assets").to_string_lossy().into_owned(),
-                ..default()
-            });
-        // Bevy's render thread stays enabled: the host's tick only runs the
-        // simulation and hands the frame over (measured in docs/STATUS.md).
-        if LOGGING_INSTALLED.swap(true, Ordering::SeqCst) {
-            plugins = plugins.disable::<LogPlugin>();
-        }
-
         let mut app = App::new();
-        app.add_plugins(plugins)
-            .add_plugins((
-                SimulationPlugin,
-                ScenePlugin {
-                    project_root: project_root.clone(),
-                },
-            ))
+        app.add_plugins(base_plugins(&project_root))
+            // No simulation here: in the editor the world shows the document
+            // and nothing moves on its own. Physics runs in Play mode.
+            .add_plugins(ScenePlugin::from_disk(project_root.clone()))
             .init_resource::<ViewportInputQueue>()
+            .insert_resource(EditorTools::with_grid())
             .insert_resource(DirectionalLightShadowMap {
                 size: EDITOR_SHADOW_MAP_SIZE,
             })
-            .add_systems(Startup, spawn_editor_camera)
-            .add_systems(PostStartup, silence_scene_cameras)
-            .add_systems(Update, drive_orbit_camera);
+            .init_gizmo_group::<OverlayGizmos>()
+            .add_systems(Startup, (spawn_editor_camera, configure_gizmos))
+            .add_systems(Update, (drive_editor_input, draw_editor_overlay).chain());
 
-        // Same steps as Bevy's default runner, without ever handing it control.
-        while app.plugins_state() == PluginsState::Adding {
-            bevy::tasks::tick_global_task_pools_on_main_thread();
+        finish_plugins(&mut app);
+
+        app.update(); // runs startup: the scene is loaded now
+
+        match app.world().get_resource::<SceneState>() {
+            Some(SceneState::Loaded { .. }) => {}
+            Some(SceneState::Failed(message)) => return Err(message.clone()),
+            None => return Err("the scene did not load".into()),
         }
-        app.finish();
-        app.cleanup();
+        // From here on the editor owns the document.
+        let SceneDocument { project, scene } = app
+            .world_mut()
+            .remove_resource::<SceneDocument>()
+            .ok_or("the scene did not load")?;
+        silence_scene_cameras(app.world_mut());
 
-        let mut session = Self {
+        Ok(Self {
             app,
+            scene_path: project.main_scene_path(&project_root),
             project_root,
+            project,
+            editor: SceneEditor::new(scene),
             window: None,
             host_view: None,
-            ticks: 0,
+            viewport_size: None,
+            play: None,
+            ticks: 1,
             timings: VecDeque::with_capacity(TIMING_WINDOW),
-        };
-        session.tick(); // runs startup: the scene is loaded when `new` returns
-
-        match session.app.world().get_resource::<SceneState>() {
-            Some(SceneState::Loaded { .. }) => Ok(session),
-            Some(SceneState::Failed(message)) => Err(message.clone()),
-            None => Err("the scene did not load".into()),
-        }
+        })
     }
 
     pub fn project_root(&self) -> &Path {
@@ -151,38 +189,19 @@ impl EditorSession {
             return Err("a viewport is already attached".into());
         }
         let host_view = WindowWrapper::new(HostView::new(ns_view));
-        let handle = RawHandleWrapper::new(&host_view)
-            .map_err(|error| format!("cannot use the host view: {error}"))?;
-
-        let window = self
-            .app
-            .world_mut()
-            .spawn((
-                Window {
-                    title: "D2O Studio viewport".into(),
-                    resolution: resolution(size),
-                    // The host calls `tick` from its display link, so frames are
-                    // already paced. Without this the render thread waits for the
-                    // display and `tick` waits for the render thread.
-                    present_mode: PresentMode::AutoNoVsync,
-                    ..default()
-                },
-                PrimaryWindow,
-                handle,
-            ))
-            .id();
+        let window = spawn_host_window(self.drawing_app(), &host_view, size)?;
         self.window = Some(window);
         self.host_view = Some(host_view);
-        // winit normally announces windows. Without it, cameras created before
-        // the window would never learn their render target.
-        let world = self.app.world_mut();
-        world.write_message(WindowCreated { window });
-        world.write_message(WindowResized {
-            window,
-            width: size.width_px as f32 / size.scale,
-            height: size.height_px as f32 / size.scale,
-        });
+        self.viewport_size = Some(size);
         Ok(())
+    }
+
+    /// The world that draws into the viewport.
+    fn drawing_app(&mut self) -> &mut App {
+        match &mut self.play {
+            Some(play) => &mut play.app,
+            None => &mut self.app,
+        }
     }
 
     /// Tells the engine the drawable changed size or moved to a screen with
@@ -190,7 +209,8 @@ impl EditorSession {
     pub fn resize_viewport(&mut self, size: ViewportSize) -> Result<(), String> {
         let size = size.validate()?;
         let entity = self.window.ok_or("no viewport attached")?;
-        let world = self.app.world_mut();
+        self.viewport_size = Some(size);
+        let world = self.drawing_app().world_mut();
         let mut window = world
             .get_mut::<Window>(entity)
             .ok_or("the viewport window is gone")?;
@@ -217,15 +237,11 @@ impl EditorSession {
     /// Stops drawing and releases the surface. When this returns the engine
     /// no longer references the host view.
     pub fn detach_viewport(&mut self) {
-        let Some(window) = self.window.take() else {
-            return;
-        };
-        self.app.world_mut().despawn(window);
-        // Extraction sees the removal on the next update and the render world
-        // drops the surface; a second update lets deferred cleanup run.
-        self.tick();
-        self.tick();
+        if let Some(window) = self.window.take() {
+            despawn_host_window(self.drawing_app(), window);
+        }
         self.host_view = None;
+        self.viewport_size = None;
     }
 
     pub fn is_viewport_attached(&self) -> bool {
@@ -233,6 +249,9 @@ impl EditorSession {
     }
 
     pub fn push_input(&mut self, input: ViewportInput) {
+        if self.play.is_some() {
+            return; // the editor camera and tools rest while the game runs
+        }
         self.app
             .world_mut()
             .resource_mut::<ViewportInputQueue>()
@@ -244,12 +263,310 @@ impl EditorSession {
     /// Bevy's render thread if a viewport is attached.
     pub fn tick(&mut self) {
         let started = Instant::now();
-        self.app.update();
+        // Only the world on screen advances: the editing world rests while
+        // the game runs.
+        self.drawing_app().update();
         if self.timings.len() == TIMING_WINDOW {
             self.timings.pop_front();
         }
         self.timings.push_back(started.elapsed());
         self.ticks += 1;
+        if self.play.is_none() {
+            self.commit_gizmo_drag();
+        }
+    }
+
+    /// Writes a finished gizmo drag to the document, as one undoable step.
+    fn commit_gizmo_drag(&mut self) {
+        let Some(commit) = self.tools_mut().take_commit() else {
+            return;
+        };
+        let (label, property) = match commit.tool {
+            Tool::Rotate => ("Rotate", "rotation"),
+            Tool::Scale => ("Scale", "scale"),
+            Tool::Move | Tool::Select => ("Move", "position"),
+        };
+        let commands: Vec<SceneCommand> = commit
+            .changes
+            .iter()
+            .map(|(id, transform)| {
+                let value = match commit.tool {
+                    Tool::Rotate => json_floats(&transform.rotation.to_array()),
+                    Tool::Scale => json_floats(&transform.scale.to_array()),
+                    Tool::Move | Tool::Select => json_floats(&transform.translation.to_array()),
+                };
+                SceneCommand::SetProperty {
+                    id: *id,
+                    component: TransformData::NAME.to_owned(),
+                    path: vec![property.to_owned()],
+                    value,
+                }
+            })
+            .collect();
+        if let Err(message) = self.execute(label, &commands) {
+            error!("the {label} could not be applied: {message}");
+            self.sync_world(); // put the entities back where the document says
+        }
+    }
+
+    fn tools(&self) -> &EditorTools {
+        self.app.world().resource::<EditorTools>()
+    }
+
+    fn tools_mut(&mut self) -> Mut<'_, EditorTools> {
+        self.app.world_mut().resource_mut::<EditorTools>()
+    }
+
+    /// Rebuilds the entities from the document and drops from the selection
+    /// what no longer exists.
+    fn sync_world(&mut self) {
+        respawn_scene(self.app.world_mut(), self.editor.scene());
+        silence_scene_cameras(self.app.world_mut());
+        let kept: Vec<Uuid> = self
+            .tools()
+            .selection()
+            .iter()
+            .copied()
+            .filter(|id| self.editor.scene().object(*id).is_some())
+            .collect();
+        self.tools_mut().select(kept);
+    }
+
+    // MARK: Document
+
+    /// Runs commands as one undoable step. On error nothing changes. What
+    /// the commands created becomes the selection.
+    pub fn execute(&mut self, label: &str, commands: &[SceneCommand]) -> Result<Outcome, String> {
+        if self.play.is_some() {
+            return Err("Stop the game to edit the scene.".into());
+        }
+        let before = self.editor.revision();
+        let outcome = self.editor.transact(label, commands)?;
+        if self.editor.revision() != before {
+            self.sync_world();
+            if !outcome.created.is_empty() {
+                self.tools_mut().select(outcome.created.clone());
+            }
+        }
+        Ok(outcome)
+    }
+
+    /// Reverts the last step. Returns its label, or `None` when there is none.
+    pub fn undo(&mut self) -> Option<String> {
+        if self.play.is_some() {
+            return None;
+        }
+        let label = self.editor.undo()?;
+        self.sync_world();
+        Some(label)
+    }
+
+    pub fn redo(&mut self) -> Option<String> {
+        if self.play.is_some() {
+            return None;
+        }
+        let label = self.editor.redo()?;
+        self.sync_world();
+        Some(label)
+    }
+
+    /// Writes the scene to its file, replacing it in one step.
+    pub fn save(&mut self) -> Result<(), String> {
+        io::save_scene(&self.scene_path, self.editor.scene())
+            .map_err(|errors| engine_core::scene::describe(&errors))?;
+        self.editor.mark_saved();
+        Ok(())
+    }
+
+    pub fn state(&self) -> EditorState {
+        let tools = self.tools();
+        EditorState {
+            scene_revision: self.editor.revision(),
+            selection_revision: tools.selection_revision,
+            modified: self.editor.is_modified(),
+            can_undo: self.editor.undo_label().is_some(),
+            can_redo: self.editor.redo_label().is_some(),
+            tool: tools.tool,
+            space: tools.space,
+            dragging: tools.is_dragging(),
+            hovered_axis: tools.hovered_axis().map(|axis| axis as u8),
+            play: match &self.play {
+                None => PlayState::Stopped,
+                Some(play) if play.paused => PlayState::Paused,
+                Some(_) => PlayState::Playing,
+            },
+            grid: tools.show_grid,
+        }
+    }
+
+    // MARK: Play
+
+    /// Starts the game in a world of its own, built from a copy of the scene
+    /// as it is now, saved or not. The viewport shows the game until
+    /// [`Self::stop`]. Fails, changing nothing, if the scene cannot be played.
+    pub fn play(&mut self) -> Result<(), String> {
+        if self.play.is_some() {
+            return Err("the game is already running".into());
+        }
+        let scene = self.editor.scene();
+        let has_camera = scene
+            .objects
+            .iter()
+            .any(|object| object.has::<CameraData>() && scene.is_active_in_hierarchy(object.id));
+        if !has_camera {
+            return Err(
+                "The scene has no active camera. Add a Camera object, or activate one, then press Play."
+                    .into(),
+            );
+        }
+
+        let mut app = App::new();
+        app.add_plugins(base_plugins(&self.project_root))
+            .add_plugins((
+                SimulationPlugin,
+                BehaviorsPlugin,
+                ScenePlugin {
+                    project_root: self.project_root.clone(),
+                    scene: Some(SceneDocument {
+                        project: self.project.clone(),
+                        scene: scene.clone(),
+                    }),
+                },
+            ));
+        finish_plugins(&mut app);
+        app.update(); // runs startup: the scene is in the game world now
+        match app.world().get_resource::<SceneState>() {
+            Some(SceneState::Loaded { .. }) => {}
+            Some(SceneState::Failed(message)) => return Err(message.clone()),
+            None => return Err("the scene did not load".into()),
+        }
+
+        // Hand the viewport over: the editing world lets go of the surface
+        // before the game world takes it.
+        if let Some(window) = self.window.take() {
+            despawn_host_window(&mut self.app, window);
+        }
+        self.tools_mut().request_cancel();
+        self.play = Some(PlayWorld { app, paused: false });
+        self.reattach_window()
+    }
+
+    /// Ends the game and gives the viewport back to the editing world, which
+    /// is exactly as Play left it. Does nothing if the game is not running.
+    pub fn stop(&mut self) -> Result<(), String> {
+        let Some(mut play) = self.play.take() else {
+            return Ok(());
+        };
+        if let Some(window) = self.window.take() {
+            despawn_host_window(&mut play.app, window);
+        }
+        drop(play);
+        self.reattach_window()
+    }
+
+    /// Freezes or resumes the simulation. The game keeps being drawn.
+    pub fn set_paused(&mut self, paused: bool) -> Result<(), String> {
+        let play = self.play.as_mut().ok_or("the game is not running")?;
+        play.paused = paused;
+        let mut time = play.app.world_mut().resource_mut::<Time<Virtual>>();
+        if paused {
+            time.pause();
+        } else {
+            // Unpausing does not replay the time spent paused.
+            time.unpause();
+        }
+        Ok(())
+    }
+
+    /// Values of the running game for the inspector, by object id then by
+    /// component name. `{}` when the game is not running.
+    pub fn live_values_json(&mut self) -> String {
+        match &mut self.play {
+            Some(play) => behaviors::live_values(play.app.world_mut()).to_string(),
+            None => "{}".into(),
+        }
+    }
+
+    /// Opens the viewport window in the world that now draws, if the host
+    /// has a view attached.
+    fn reattach_window(&mut self) -> Result<(), String> {
+        let (Some(size), true) = (self.viewport_size, self.host_view.is_some()) else {
+            return Ok(());
+        };
+        let app = match &mut self.play {
+            Some(play) => &mut play.app,
+            None => &mut self.app,
+        };
+        let host_view = self.host_view.as_ref().ok_or("no host view")?;
+        self.window = Some(spawn_host_window(app, host_view, size)?);
+        Ok(())
+    }
+
+    // MARK: Selection and tools
+
+    pub fn selection(&self) -> Vec<Uuid> {
+        self.tools().selection().to_vec()
+    }
+
+    /// Replaces the selection. Ids that are not in the scene are ignored.
+    pub fn set_selection(&mut self, ids: &[Uuid]) {
+        let known: Vec<Uuid> = ids
+            .iter()
+            .copied()
+            .filter(|id| self.editor.scene().object(*id).is_some())
+            .collect();
+        self.tools_mut().select(known);
+    }
+
+    pub fn set_tool(&mut self, tool: Tool) {
+        let mut tools = self.tools_mut();
+        if tools.is_dragging() {
+            tools.request_cancel();
+        }
+        tools.tool = tool;
+    }
+
+    pub fn set_space(&mut self, space: Space) {
+        self.tools_mut().space = space;
+    }
+
+    pub fn set_grid(&mut self, visible: bool) {
+        self.tools_mut().show_grid = visible;
+    }
+
+    /// Abandons the gizmo drag in progress, if any. Takes effect on the next tick.
+    pub fn cancel_interaction(&mut self) {
+        self.tools_mut().request_cancel();
+    }
+
+    /// Turns the editor camera to look at the selection. Returns false when
+    /// nothing is selected.
+    pub fn focus_selection(&mut self) -> bool {
+        let scene = self.editor.scene();
+        let placed: Vec<(Vec3, f32)> = self
+            .tools()
+            .selection()
+            .iter()
+            .map(|id| {
+                let (scale, _, position) = scene.world_matrix(*id).to_scale_rotation_translation();
+                (position, scale.abs().max_element())
+            })
+            .collect();
+        if placed.is_empty() {
+            return false;
+        }
+        let center = placed.iter().map(|(p, _)| *p).sum::<Vec3>() / placed.len() as f32;
+        let radius = placed
+            .iter()
+            .map(|(position, size)| position.distance(center) + size * 0.75)
+            .fold(0.5_f32, f32::max);
+        let world = self.app.world_mut();
+        let mut cameras = world.query::<(&mut OrbitCamera, &mut Transform)>();
+        for (mut orbit, mut transform) in cameras.iter_mut(world) {
+            orbit.focus(center, radius * 2.5);
+            *transform = orbit.transform();
+        }
+        true
     }
 
     /// Asks for a picture of the viewport, written as PNG after a later tick.
@@ -258,7 +575,7 @@ impl EditorSession {
             return Err("no viewport attached".into());
         }
         let path: PathBuf = path.into();
-        self.app
+        self.drawing_app()
             .world_mut()
             .spawn(Screenshot::primary_window())
             .observe(save_to_disk(path));
@@ -266,21 +583,19 @@ impl EditorSession {
     }
 
     /// The whole scene document as JSON, for the host to show:
-    /// `{"revision": 0, "project": {...}, "scene": {...}}`, where `project`
-    /// and `scene` have the same shape as the files on disk.
+    /// `{"revision", "modified", "undoLabel", "redoLabel", "project", "scene"}`,
+    /// where `project` and `scene` have the same shape as the files on disk.
     ///
     /// The host reads it once, then again only when `scene_revision` in
-    /// [`SessionStats`] changes. It is never needed once per frame.
+    /// [`EditorState`] changes. It is never needed once per frame.
     pub fn scene_snapshot_json(&self) -> Result<String, String> {
-        let document = self
-            .app
-            .world()
-            .get_resource::<SceneDocument>()
-            .ok_or("no scene is loaded")?;
-        serde_json::to_string(&serde_json::json!({
-            "revision": document.revision,
-            "project": document.project,
-            "scene": document.scene,
+        serde_json::to_string(&json!({
+            "revision": self.editor.revision(),
+            "modified": self.editor.is_modified(),
+            "undoLabel": self.editor.undo_label(),
+            "redoLabel": self.editor.redo_label(),
+            "project": self.project,
+            "scene": self.editor.scene(),
         }))
         .map_err(|error| format!("cannot encode the scene: {error}"))
     }
@@ -304,9 +619,13 @@ impl EditorSession {
                 .copied()
                 .unwrap_or(0.0)
         };
+        let drawing = match &self.play {
+            Some(play) => play.app.world(),
+            None => world,
+        };
         let (width, height) = self
             .window
-            .and_then(|window| world.get::<Window>(window))
+            .and_then(|window| drawing.get::<Window>(window))
             .map_or((0, 0), |window| {
                 (
                     window.resolution.physical_width(),
@@ -315,9 +634,6 @@ impl EditorSession {
             });
         SessionStats {
             ticks: self.ticks,
-            fixed_ticks: world
-                .get_resource::<SimulationStats>()
-                .map_or(0, |stats| stats.fixed_ticks),
             objects: world
                 .get_resource::<ObjectIndex>()
                 .map_or(0, |index| index.len() as u32),
@@ -327,11 +643,84 @@ impl EditorSession {
             viewport_attached: self.window.is_some(),
             viewport_width_px: width,
             viewport_height_px: height,
-            scene_revision: world
-                .get_resource::<SceneDocument>()
-                .map_or(0, |document| document.revision),
         }
     }
+}
+
+/// Bevy's plugins for a world hosted by Studio: no window system, assets
+/// read from the project. Logging is installed by the first world only.
+fn base_plugins(project_root: &Path) -> bevy::app::PluginGroupBuilder {
+    let plugins = DefaultPlugins
+        .set(WindowPlugin {
+            primary_window: None,
+            exit_condition: ExitCondition::DontExit,
+            close_when_requested: false,
+            ..default()
+        })
+        .set(AssetPlugin {
+            file_path: project_root.join("assets").to_string_lossy().into_owned(),
+            ..default()
+        });
+    // Bevy's render thread stays enabled: the host's tick only runs the
+    // simulation and hands the frame over (measured in docs/STATUS.md).
+    if LOGGING_INSTALLED.swap(true, Ordering::SeqCst) {
+        plugins.disable::<LogPlugin>()
+    } else {
+        plugins
+    }
+}
+
+/// Same steps as Bevy's default runner, without ever handing it control.
+fn finish_plugins(app: &mut App) {
+    while app.plugins_state() == PluginsState::Adding {
+        bevy::tasks::tick_global_task_pools_on_main_thread();
+    }
+    app.finish();
+    app.cleanup();
+}
+
+/// Creates the window entity a world draws into, on the host's view.
+fn spawn_host_window(
+    app: &mut App,
+    host_view: &WindowWrapper<HostView>,
+    size: ViewportSize,
+) -> Result<Entity, String> {
+    let handle = RawHandleWrapper::new(host_view)
+        .map_err(|error| format!("cannot use the host view: {error}"))?;
+    let world = app.world_mut();
+    let window = world
+        .spawn((
+            Window {
+                title: "D2O Studio viewport".into(),
+                resolution: resolution(size),
+                // The host calls `tick` from its display link, so frames are
+                // already paced. Without this the render thread waits for the
+                // display and `tick` waits for the render thread.
+                present_mode: PresentMode::AutoNoVsync,
+                ..default()
+            },
+            PrimaryWindow,
+            handle,
+        ))
+        .id();
+    // winit normally announces windows. Without it, cameras created before
+    // the window would never learn their render target.
+    world.write_message(WindowCreated { window });
+    world.write_message(WindowResized {
+        window,
+        width: size.width_px as f32 / size.scale,
+        height: size.height_px as f32 / size.scale,
+    });
+    Ok(window)
+}
+
+/// Removes the window of a world and lets it release the surface.
+fn despawn_host_window(app: &mut App, window: Entity) {
+    app.world_mut().despawn(window);
+    // Extraction sees the removal on the next update and the render world
+    // drops the surface; a second update lets deferred cleanup run.
+    app.update();
+    app.update();
 }
 
 fn resolution(size: ViewportSize) -> WindowResolution {
@@ -352,9 +741,15 @@ fn spawn_editor_camera(mut commands: Commands) {
 }
 
 /// In the editor the viewport is drawn by the editor camera, not by the
-/// cameras that belong to the scene.
-fn silence_scene_cameras(mut cameras: Query<&mut Camera, With<ObjectId>>) {
-    for mut camera in &mut cameras {
+/// cameras that belong to the scene. Called after every rebuild of the world.
+fn silence_scene_cameras(world: &mut World) {
+    let mut cameras = world.query_filtered::<&mut Camera, With<ObjectId>>();
+    for mut camera in cameras.iter_mut(world) {
         camera.is_active = false;
     }
+}
+
+/// `f32` values as JSON numbers written the short way (see `to_value`).
+fn json_floats(values: &[f32]) -> serde_json::Value {
+    engine_core::components::to_value(&values)
 }

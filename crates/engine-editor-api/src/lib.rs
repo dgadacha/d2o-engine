@@ -7,8 +7,12 @@
 
 mod camera;
 mod session;
+mod tools;
 mod viewport;
 
 pub use camera::OrbitCamera;
-pub use session::{EditorSession, SessionStats};
+pub use engine_core::commands::{Outcome, SceneCommand};
+pub use engine_core::{Uuid, catalog};
+pub use session::{EditorSession, EditorState, PlayState, SessionStats};
+pub use tools::{Space, Tool};
 pub use viewport::{PointerButton, ViewportInput, ViewportSize};

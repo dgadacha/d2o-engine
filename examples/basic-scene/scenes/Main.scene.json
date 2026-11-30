@@ -9,6 +9,11 @@
       "parent": null,
       "active": true,
       "components": {
+        "Camera": {
+          "far": 1000,
+          "fovY": 0.785398,
+          "near": 0.1
+        },
         "Transform": {
           "position": [
             4.5,
@@ -26,11 +31,6 @@
             1,
             1
           ]
-        },
-        "Camera": {
-          "fovY": 0.785398,
-          "near": 0.1,
-          "far": 1000
         }
       }
     },
@@ -40,6 +40,15 @@
       "parent": null,
       "active": true,
       "components": {
+        "DirectionalLight": {
+          "color": [
+            1,
+            1,
+            1
+          ],
+          "illuminance": 10000,
+          "shadows": true
+        },
         "Transform": {
           "position": [
             4,
@@ -57,15 +66,6 @@
             1,
             1
           ]
-        },
-        "DirectionalLight": {
-          "color": [
-            1,
-            1,
-            1
-          ],
-          "illuminance": 10000,
-          "shadows": true
         }
       }
     },
@@ -75,6 +75,28 @@
       "parent": null,
       "active": true,
       "components": {
+        "Collider": {
+          "shape": {
+            "box": {
+              "size": [
+                1,
+                1,
+                1
+              ]
+            }
+          }
+        },
+        "MeshRenderer": {
+          "color": [
+            0.35,
+            0.55,
+            0.35,
+            1
+          ],
+          "mesh": {
+            "primitive": "cube"
+          }
+        },
         "Transform": {
           "position": [
             0,
@@ -92,18 +114,15 @@
             0.2,
             20
           ]
-        },
-        "MeshRenderer": {
-          "mesh": {
-            "primitive": "cube"
-          },
-          "color": [
-            0.35,
-            0.55,
-            0.35,
-            1
-          ]
-        },
+        }
+      }
+    },
+    {
+      "id": "f0bdf80e-1636-4aa3-a1e1-60efdf78e513",
+      "name": "Cube",
+      "parent": null,
+      "active": true,
+      "components": {
         "Collider": {
           "shape": {
             "box": {
@@ -114,15 +133,21 @@
               ]
             }
           }
-        }
-      }
-    },
-    {
-      "id": "f0bdf80e-1636-4aa3-a1e1-60efdf78e513",
-      "name": "Cube",
-      "parent": null,
-      "active": true,
-      "components": {
+        },
+        "MeshRenderer": {
+          "color": [
+            0.9,
+            0.45,
+            0.2,
+            1
+          ],
+          "mesh": {
+            "primitive": "cube"
+          }
+        },
+        "RigidBody": {
+          "type": "dynamic"
+        },
         "Transform": {
           "position": [
             0,
@@ -140,31 +165,6 @@
             1,
             1
           ]
-        },
-        "MeshRenderer": {
-          "mesh": {
-            "primitive": "cube"
-          },
-          "color": [
-            0.9,
-            0.45,
-            0.2,
-            1
-          ]
-        },
-        "Collider": {
-          "shape": {
-            "box": {
-              "size": [
-                1,
-                1,
-                1
-              ]
-            }
-          }
-        },
-        "RigidBody": {
-          "type": "dynamic"
         }
       }
     },
@@ -174,6 +174,27 @@
       "parent": null,
       "active": true,
       "components": {
+        "Collider": {
+          "shape": {
+            "sphere": {
+              "radius": 0.5
+            }
+          }
+        },
+        "MeshRenderer": {
+          "color": [
+            0.95,
+            0.8,
+            0.25,
+            1
+          ],
+          "mesh": {
+            "primitive": "sphere"
+          }
+        },
+        "RigidBody": {
+          "type": "dynamic"
+        },
         "Transform": {
           "position": [
             1.6,
@@ -191,27 +212,6 @@
             0.8,
             0.8
           ]
-        },
-        "MeshRenderer": {
-          "mesh": {
-            "primitive": "sphere"
-          },
-          "color": [
-            0.95,
-            0.8,
-            0.25,
-            1
-          ]
-        },
-        "Collider": {
-          "shape": {
-            "sphere": {
-              "radius": 0.5
-            }
-          }
-        },
-        "RigidBody": {
-          "type": "dynamic"
         }
       }
     },
@@ -221,6 +221,17 @@
       "parent": null,
       "active": true,
       "components": {
+        "MeshRenderer": {
+          "color": [
+            0.85,
+            0.82,
+            0.72,
+            1
+          ],
+          "mesh": {
+            "primitive": "cylinder"
+          }
+        },
         "Transform": {
           "position": [
             -2.5,
@@ -238,17 +249,6 @@
             0.5,
             1.2
           ]
-        },
-        "MeshRenderer": {
-          "mesh": {
-            "primitive": "cylinder"
-          },
-          "color": [
-            0.85,
-            0.82,
-            0.72,
-            1
-          ]
         }
       }
     },
@@ -258,6 +258,11 @@
       "parent": "08f4e1ce-81a7-464f-91e3-0f81fee98a79",
       "active": true,
       "components": {
+        "MeshRenderer": {
+          "mesh": {
+            "model": "models/gem.glb"
+          }
+        },
         "Transform": {
           "position": [
             0,
@@ -275,11 +280,6 @@
             2,
             0.8333
           ]
-        },
-        "MeshRenderer": {
-          "mesh": {
-            "model": "models/gem.glb"
-          }
         }
       }
     },
@@ -289,6 +289,17 @@
       "parent": null,
       "active": false,
       "components": {
+        "MeshRenderer": {
+          "color": [
+            1,
+            0,
+            1,
+            1
+          ],
+          "mesh": {
+            "primitive": "capsule"
+          }
+        },
         "Transform": {
           "position": [
             2.5,
@@ -303,17 +314,6 @@
           ],
           "scale": [
             1,
-            1,
-            1
-          ]
-        },
-        "MeshRenderer": {
-          "mesh": {
-            "primitive": "capsule"
-          },
-          "color": [
-            1,
-            0,
             1,
             1
           ]

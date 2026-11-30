@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import EngineBridge
 import StudioKit
 
@@ -8,16 +9,31 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
     let split: WorkspaceSplitViewController
     private let commands: CommandRegistry
     private let dispatcher: CommandDispatcher
+    private let model: StudioModel
+    private var subscriptions: Set<AnyCancellable> = []
+    private weak var toolGroup: NSToolbarItemGroup?
     /// Called when the user closes the window.
     var onClose: (() -> Void)?
+    /// Asked before the window closes; returning false keeps it open.
+    var shouldClose: (() -> Bool)?
 
-    private static let toolbarCommands = ["view.toggleNavigator", "view.toggleDrawer", "view.toggleInspector"]
+    private static let toolbarCommands = [
+        "view.toggleNavigator", "run.play", "run.pause", "run.stop", "view.toggleSpace", "view.toggleDrawer",
+        "view.toggleInspector",
+    ]
+    private static let toolsIdentifier = NSToolbarItem.Identifier("tools")
+    private static let tools: [(EditorTool, String, String)] = [
+        (.select, "cursorarrow", "Select (Q)"), (.move, "arrow.up.and.down.and.arrow.left.and.right", "Move (W)"),
+        (.rotate, "arrow.triangle.2.circlepath", "Rotate (E)"),
+        (.scale, "arrow.up.left.and.arrow.down.right", "Scale (R)"),
+    ]
 
     init(
         model: StudioModel, session: EngineSession, layout: WorkspaceLayout, commands: CommandRegistry,
         dispatcher: CommandDispatcher
     ) {
-        split = WorkspaceSplitViewController(model: model, session: session, layout: layout)
+        split = WorkspaceSplitViewController(model: model, session: session, layout: layout, commands: commands)
+        self.model = model
         self.commands = commands
         self.dispatcher = dispatcher
         let window = NSWindow(
@@ -47,6 +63,52 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         // Tab moves from the navigator to the viewport and back.
         window.autorecalculatesKeyViewLoop = true
         window.initialFirstResponder = split.viewport
+
+        // The close button shows a dot while the scene has unsaved changes.
+        model.$edit
+            .sink { [weak self] flags in self?.show(flags) }
+            .store(in: &subscriptions)
+        model.$snapshot
+            .sink { [weak self] snapshot in
+                guard let self, let snapshot else { return }
+                self.window?.title = snapshot.project.name
+                self.showSubtitle(snapshot, self.model.edit)
+            }
+            .store(in: &subscriptions)
+    }
+
+    /// The published values arrive before the model holds them: use the
+    /// ones given, not the model's.
+    private func showSubtitle(_ snapshot: SceneSnapshot?, _ flags: StudioModel.EditFlags) {
+        guard let snapshot else { return }
+        let state: String? =
+            switch flags.play {
+            case .playing: "Playing"
+            case .paused: "Paused"
+            case .stopped: snapshot.modified ? "Edited" : nil
+            }
+        window?.subtitle = state.map { "\(snapshot.scene.name) — \($0)" } ?? snapshot.scene.name
+    }
+
+    private func show(_ flags: StudioModel.EditFlags) {
+        showSubtitle(model.snapshot, flags)
+        // A frame around the viewport says the game is running, in words too (the subtitle).
+        split.viewport.showsPlayFrame = flags.isPlaying
+        toolGroup?.isEnabled = !flags.isPlaying
+        window?.isDocumentEdited = flags.modified
+        if let index = Self.tools.firstIndex(where: { $0.0 == flags.tool }) {
+            toolGroup?.setSelected(true, at: index)
+        }
+        window?.toolbar?.validateVisibleItems()
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        shouldClose?() ?? true
+    }
+
+    @objc private func toolChosen(_ sender: NSToolbarItemGroup) {
+        guard Self.tools.indices.contains(sender.selectedIndex) else { return }
+        model.setTool(Self.tools[sender.selectedIndex].0)
     }
 
     @available(*, unavailable)
@@ -62,7 +124,9 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [
-            NSToolbarItem.Identifier("view.toggleNavigator"), .flexibleSpace,
+            NSToolbarItem.Identifier("view.toggleNavigator"), .flexibleSpace, NSToolbarItem.Identifier("run.play"),
+            NSToolbarItem.Identifier("run.pause"), NSToolbarItem.Identifier("run.stop"), .space, Self.toolsIdentifier,
+            NSToolbarItem.Identifier("view.toggleSpace"), .flexibleSpace,
             NSToolbarItem.Identifier("view.toggleDrawer"), NSToolbarItem.Identifier("view.toggleInspector"),
         ]
     }
@@ -75,13 +139,23 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
         _ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
         willBeInsertedIntoToolbar flag: Bool
     ) -> NSToolbarItem? {
+        if identifier == Self.toolsIdentifier {
+            let images = Self.tools.compactMap { NSImage(systemSymbolName: $0.1, accessibilityDescription: $0.2) }
+            let group = NSToolbarItemGroup(
+                itemIdentifier: identifier, images: images, selectionMode: .selectOne,
+                labels: Self.tools.map(\.2), target: self, action: #selector(toolChosen(_:)))
+            group.label = "Tool"
+            group.toolTip = "Viewport tool: Select (Q), Move (W), Rotate (E), Scale (R)"
+            group.setSelected(true, at: Self.tools.firstIndex { $0.0 == model.edit.tool } ?? 0)
+            toolGroup = group
+            return group
+        }
         guard Self.toolbarCommands.contains(identifier.rawValue),
             let command = commands.command(identifier.rawValue)
         else { return nil }
         let item = CommandToolbarItem(itemIdentifier: identifier)
         item.commandID = command.id
         item.commands = commands
-        item.image = command.systemImage.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
         item.isBordered = true
         item.target = dispatcher
         item.action = #selector(CommandDispatcher.runToolbarItem(_:))
@@ -99,6 +173,7 @@ final class CommandToolbarItem: NSToolbarItem {
     override func validate() {
         guard let command = commands?.command(commandID) else { return }
         let title = command.title()
+        image = command.systemImage.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: title) }
         label = title
         toolTip = command.shortcut.map { "\(title) (\($0.display))" } ?? title
         isEnabled = command.isEnabled()

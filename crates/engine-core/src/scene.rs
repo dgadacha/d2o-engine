@@ -119,12 +119,20 @@ impl SceneObject {
             .and_then(|value| serde_json::from_value(value.clone()).ok())
     }
 
+    /// Like [`Self::component`], but `None` when the component is switched off.
+    pub fn enabled_component<T: ComponentData>(&self) -> Option<T> {
+        self.components
+            .get(T::NAME)
+            .filter(|value| crate::components::is_enabled(value))
+            .and_then(|value| serde_json::from_value(value.clone()).ok())
+    }
+
     pub fn has<T: ComponentData>(&self) -> bool {
         self.components.contains_key(T::NAME)
     }
 
     pub fn set_component<T: ComponentData>(&mut self, data: &T) {
-        let value = serde_json::to_value(data).expect("component data serializes to JSON");
+        let value = crate::components::to_value(data);
         self.components.insert(T::NAME.to_owned(), value);
     }
 

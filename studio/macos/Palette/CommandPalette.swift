@@ -146,7 +146,7 @@ final class CommandPaletteController: NSObject, NSWindowDelegate {
                 PaletteItem(
                     id: object.id.uuidString, kind: .object, title: object.name, detail: object.kind,
                     systemImage: object.systemImage, shortcut: nil,
-                    run: { [weak controller] in controller?.model.selection = object.id })
+                    run: { [weak controller] in controller?.model.select(ordered: [object.id]) })
             }
         }
         return items

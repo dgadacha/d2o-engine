@@ -9,8 +9,6 @@ struct DiagnosticsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PanelHeader("Diagnostics")
-            Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.Space.m) {
                     if let message = model.errorMessage {
@@ -23,7 +21,6 @@ struct DiagnosticsView: View {
                     ) {
                         group("Scene") {
                             DiagnosticRow("Objects", stats.map { "\($0.objects)" })
-                            DiagnosticRow("Simulation ticks", stats.map { "\($0.fixedTicks)" })
                         }
                         group("Viewport") {
                             DiagnosticRow("Drawable", stats.map { "\($0.viewportWidthPx) × \($0.viewportHeightPx) px" })

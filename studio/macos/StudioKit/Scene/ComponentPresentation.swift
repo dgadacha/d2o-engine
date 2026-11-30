@@ -30,6 +30,7 @@ public enum ComponentPresentation {
         case "DirectionalLight": "sun.max"
         case "Collider": "square.dashed"
         case "RigidBody": "scalemass"
+        case "Health": "heart"
         default: "puzzlepiece.extension"
         }
     }

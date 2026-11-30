@@ -3,6 +3,7 @@
 //! This crate never depends on the editor. The `player` binary and the editor
 //! both build on it.
 
+pub mod behaviors;
 pub mod launch;
 pub mod scene;
 pub mod scripting;
@@ -11,9 +12,11 @@ pub mod smoke;
 
 use bevy::prelude::*;
 
+pub use behaviors::BehaviorsPlugin;
 pub use launch::{LaunchOptions, SmokeOptions};
 pub use scene::{
-    ObjectId, ObjectIndex, ProjectRoot, SceneDocument, ScenePlugin, SceneState, spawn_scene,
+    ObjectId, ObjectIndex, ProjectRoot, SceneDocument, ScenePlugin, SceneState, respawn_scene,
+    spawn_scene, to_transform,
 };
 pub use scripting::{ScriptHost, ScriptingPlugin};
 pub use simulation::{FIXED_HZ, MAX_CATCH_UP_TICKS, SimulationPlugin, SimulationStats};
@@ -30,9 +33,8 @@ impl Plugin for RuntimePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             SimulationPlugin,
-            ScenePlugin {
-                project_root: self.options.project_root.clone(),
-            },
+            BehaviorsPlugin,
+            ScenePlugin::from_disk(self.options.project_root.clone()),
         ));
         if let Some(smoke) = &self.options.smoke {
             app.add_plugins(SmokePlugin {

@@ -1,15 +1,17 @@
 # D2O Engine
 
-Moteur 3D natif pour développeurs indépendants, écrit en Rust sur Bevy. Cibles : Windows x64 et macOS ARM64. Le jeu de référence est Project Island.
+Moteur 3D natif pour développeurs indépendants, écrit en Rust sur Bevy. Cibles : Windows x64 et macOS ARM64. Les jeux vitrines du MVP sont trois mini-jeux, INFERNO, STARHOP et ZOMBLAST (noms de travail), construits depuis les templates.
 
 Développé par Deedoo Labs. L'éditeur s'appelle D2O Studio : une application macOS native en SwiftUI et AppKit, dans laquelle le moteur Rust dessine avec Metal.
 
-État : shell de Studio (M1) en place sur macOS ARM64 : Welcome, workspace à panneaux, menus, palette de commandes. Voir `docs/STATUS.md` pour ce qui est réellement vérifié.
+État : édition de scène, mode Play et export en place sur macOS ARM64. Premier comportement natif : Health. Le jeu ne reçoit pas encore le clavier ni la souris. Voir `docs/STATUS.md` pour ce qui est réellement vérifié.
 
 ## Documents
 
+- `docs/NATIVE_BEHAVIORS.md` : comportements natifs assemblés dans l'inspecteur
+- `docs/STUDIO_NATIVE_TEMPLATES.md` : templates natifs et jeux vitrines du MVP (prévaut sur ces sujets)
 - `docs/STUDIO_MAC_FIRST_UI_UX.md` : référence pour l'éditeur, l'UI/UX et les plateformes
-- `docs/CAHIER_DES_CHARGES.md` : référence pour le moteur et Project Island
+- `docs/CAHIER_DES_CHARGES.md` : référence pour le moteur
 - `docs/PLAN.md` : tâches par jalon
 - `docs/STATUS.md` : vérifications exécutées, mesures, limites
 - `docs/adr/` : décisions techniques
@@ -64,18 +66,17 @@ scripts/build-studio.sh test
 
 ```text
 crates/
-  engine-core/         format de scène, validation, écriture atomique
+  engine-core/         format de scène, commandes, historique, catalogue de composants
   engine-scripting/    VM JavaScript (QuickJS)
-  engine-runtime/      boucle fixe, physique, chargement de scène
-  engine-editor-api/   session d'éditeur pilotée par l'hôte
+  engine-runtime/      boucle fixe, physique, chargement de scène, comportements natifs
+  engine-editor-api/   session d'éditeur : document, sélection, picking, gizmos, monde de jeu (Play)
   engine-ffi/          ABI C pour Studio (include/d2o_engine.h)
   player/              runtime sans éditeur
-  engine-editor/       ancien éditeur egui, gelé (ADR 0004)
 studio/macos/          D2O Studio (SwiftUI, AppKit)
   StudioKit/           design system, commandes, projets, modèle de scène (testable)
   EngineBridge/        wrapper Swift de l'ABI C
 examples/basic-scene/  scène d'exemple
-templates/empty-3d/    modèle de projet vide
+templates/             templates de la fenêtre New Project (voir templates/README.md)
 scripts/               build de Studio, mesure mémoire
 tools/                 génération d'assets de test
 ```

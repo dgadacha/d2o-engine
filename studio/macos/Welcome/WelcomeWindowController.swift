@@ -192,11 +192,11 @@ struct NewProjectSheet: View {
         self.controller = controller
         self._isPresented = isPresented
         _location = State(initialValue: controller.defaultProjectLocation)
-        _templateID = State(initialValue: controller.templates.templates.first?.id ?? "")
+        _templateID = State(initialValue: controller.templates.available.first?.id ?? "")
     }
 
     private var template: ProjectTemplate? {
-        controller.templates.templates.first { $0.id == templateID }
+        controller.templates.available.first { $0.id == templateID }
     }
 
     /// Why the project cannot be created, or nil when it can.
@@ -227,7 +227,7 @@ struct NewProjectSheet: View {
                     }
                 }
                 Picker("Template:", selection: $templateID) {
-                    ForEach(controller.templates.templates) { template in
+                    ForEach(controller.templates.available) { template in
                         Text(template.title).tag(template.id)
                     }
                 }

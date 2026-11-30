@@ -44,6 +44,7 @@ final class SelfTest {
     private func check(_ name: String, _ passed: Bool, _ detail: String = "") {
         report.checks.append(Check(name: name, passed: passed, detail: detail))
         print("SELFTEST \(passed ? "PASS" : "FAIL") \(name)\(detail.isEmpty ? "" : " — \(detail)")")
+        fflush(stdout)  // a reader following the run sees each line as it happens
     }
 
     private func pause(_ seconds: Double) async {
@@ -222,7 +223,7 @@ final class SelfTest {
             let colors = distinctColors(in: picture)
             check(
                 "viewport picture shows a lit scene, not a blank frame", colors >= 24,
-                "\(colors) distinct colors on a 32x32 sample grid")
+                "\(colors) distinct colors on a 32x32 sample grid; \(windowState(window))")
             check(
                 "viewport picture has the drawable's size",
                 written && image?.pixelsWide == Int(expected?.widthPx ?? 0) && image?.pixelsHigh == Int(expected?.heightPx ?? 0),
@@ -281,6 +282,8 @@ final class SelfTest {
         verifyGeometry("after reopening the project")
 
         await shellChecks(project: project)
+        await editingChecks(original: project)
+        await playChecks(original: project)
 
         guard let liveView = model.viewport, let liveWindow = liveView.window else { return }
 
@@ -354,6 +357,14 @@ final class SelfTest {
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
     }
 
+    /// What decides whether macOS presents frames for a window: said next to
+    /// every picture check, to tell a rendering bug from a hidden window.
+    private func windowState(_ window: NSWindow?) -> String {
+        guard let window else { return "no window" }
+        return "window visible: \(window.occlusionState.contains(.visible)), key: \(window.isKeyWindow), "
+            + "Studio active: \(NSApp.isActive), screen: \(window.screen?.localizedName ?? "none")"
+    }
+
     // MARK: Shell
 
     private func menuItems(_ menu: NSMenu?) -> [NSMenuItem] {
@@ -379,16 +390,24 @@ final class SelfTest {
             "Studio is the active application", active,
             active ? "" : "another application took the focus — leave the Mac alone during the self-test")
 
+        // The inspector is built from the engine's catalog: it must decode.
+        let catalog = model.catalog
+        check(
+            "the engine's catalog decodes: seven components, Health is a behavior",
+            catalog.components.count == 7 && catalog.component("Health")?.behavior == true
+                && catalog.component("Health")?.stableID == "d2o.health" && catalog.component("Transform")?.behavior == false,
+            "\(catalog.components.map(\.name))")
+
         // Scene model read from the engine.
         check(
             "navigator model lists the engine's objects",
             !snapshot.scene.objects.isEmpty && snapshot.scene.objects.count == stats.objects
-                && snapshot.revision == stats.sceneRevision,
+                && snapshot.revision == (try? model.session?.editorState())?.sceneRevision,
             "\(snapshot.scene.objects.count) objects, engine reports \(stats.objects)")
         if let first = snapshot.scene.objects.first {
-            model.selection = first.id
+            model.select(ordered: [first.id])
             await pause(0.1)
-            check("selecting an object feeds the inspector", model.selectedObject?.id == first.id, first.name)
+            check("selecting an object feeds the inspector", model.primaryObject?.id == first.id, first.name)
         }
         check(
             "window shows the project and the scene", window.title == snapshot.project.name
@@ -486,7 +505,7 @@ final class SelfTest {
             palette.model.selectedIndex = palette.model.results.firstIndex { $0.id == found?.id } ?? 0
             palette.runSelection()
             await pause(0.2)
-            check("palette jumps to a scene object", model.selection == target.id, target.name)
+            check("palette jumps to a scene object", model.selection == [target.id], target.name)
         }
         commands.perform("view.commandPalette")
         await pause(0.3)
@@ -618,8 +637,16 @@ final class SelfTest {
         _ = await waitUntil(5) { model.viewport?.isAttached == true }
         await pause(0.3)
 
+        // Templates shipped inside the application.
+        let library = controller.templates
+        check(
+            "bundled templates are valid: one or more available, Platformer and Isometric announced only",
+            library.issues.isEmpty && !library.available.isEmpty
+                && ["platformer", "isometric"].allSatisfy { id in library.templates.contains { $0.id == id && !$0.isAvailable } },
+            "available: \(library.available.map(\.id)), coming soon: \(library.templates.filter { !$0.isAvailable }.map(\.id)), issues: \(library.issues.map(\.reason))")
+
         // New project from the bundled template.
-        guard let template = controller.templates.templates.first else {
+        guard let template = controller.templates.available.first else {
             check("a project is created from a bundled template and opens", false, "no template in the application")
             return
         }
@@ -628,7 +655,9 @@ final class SelfTest {
             commands.perform("file.newProject")
             await pause(0.8)
             let sheetWasOpen = controller.welcomeHasSheet
+            let creationStart = CFAbsoluteTimeGetCurrent()
             try controller.createProject(name: "Self Test Game", in: scratch, template: template)
+            report.measurements["project_creation_ms"] = (CFAbsoluteTimeGetCurrent() - creationStart) * 1000
             _ = await waitUntil(5) { model.viewport?.isAttached == true }
             await pause(0.8)
             check(
@@ -639,7 +668,9 @@ final class SelfTest {
             check(
                 "a project is created from a bundled template and opens",
                 model.projectURL == created.standardizedFileURL && model.projectName == "Self Test Game"
-                    && (model.snapshot?.scene.objects.count ?? 0) > 0 && controller.workspace?.window?.title == "Self Test Game",
+                    && (model.snapshot?.scene.objects.count ?? 0) > 0 && controller.workspace?.window?.title == "Self Test Game"
+                    && (try? ProjectManifest.read(from: created))?.template?.id == template.id
+                    && !FileManager.default.fileExists(atPath: created.appendingPathComponent("template.json").path),
                 "\(model.snapshot?.scene.objects.count ?? 0) objects from “\(template.title)”")
             var refusedTwice = false
             do {
@@ -659,6 +690,662 @@ final class SelfTest {
             "a recent project whose folder is gone stays listed as unavailable",
             stale != nil && stale?.isAvailable == false && controller.recents.first?.isAvailable == true)
         await pause(0.5)
+    }
+
+    // MARK: Editing
+
+    private func keyEvent(_ characters: String, keyCode: UInt16, in window: NSWindow) -> NSEvent? {
+        NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: characters,
+            charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode)
+    }
+
+    private func editorState() -> EditorState? {
+        try? model.session?.editorState()
+    }
+
+    private func named(_ name: String) -> SceneObject? {
+        model.snapshot?.scene.objects.first { $0.name == name }
+    }
+
+    /// Editing, undo, picking, gizmos, import, save and reopen. Everything
+    /// happens in a temporary copy: the project given on the command line is
+    /// never modified.
+    private func editingChecks(original: URL) async {
+        let commands = controller.commands
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("d2o-edit-\(UUID().uuidString)")
+        let copy = scratch.appendingPathComponent("Edit Test")
+        defer {
+            controller.unsavedAnswerWithoutDialog = .discard
+            controller.openProject(at: original)
+            try? FileManager.default.removeItem(at: scratch)
+        }
+        do {
+            try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: original, to: copy)
+        } catch {
+            check("a copy of the project is made for the editing checks", false, "\(error)")
+            return
+        }
+        controller.openProject(at: copy)
+        guard await waitUntil(5, { model.viewport?.isAttached == true && model.projectURL == copy.standardizedFileURL }),
+            let view = model.viewport, let window = view.window, let session = model.session
+        else {
+            check("the copy opens", false, controller.lastReportedError ?? "")
+            return
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        await pause(0.5)
+
+        // Cost of one edit: command, rebuild of the world, new snapshot.
+        if let target = model.snapshot?.scene.objects.first(where: { $0.components["Transform"] != nil }) {
+            var times: [Double] = []
+            for index in 0..<10 {
+                let start = CFAbsoluteTimeGetCurrent()
+                model.perform(
+                    "Timing",
+                    [.setProperty(target.id, component: "Transform", path: ["position", "1"], value: .number(Double(index) * 0.01 + 5))])
+                times.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
+            }
+            for _ in 0..<10 { model.undo() }
+            times.sort()
+            report.measurements["edit_command_ms_median"] = times[times.count / 2]
+            report.measurements["edit_command_ms_max"] = times.last ?? 0
+            check(
+                "an edit is applied in under 100 ms", (times.last ?? 1000) < 100,
+                String(format: "median %.1f ms, worst %.1f ms on %d objects", times[times.count / 2], times.last ?? 0, model.snapshot?.scene.objects.count ?? 0))
+            check("undoing every step leaves the scene unmodified", model.edit.modified == false && !model.edit.canUndo)
+        }
+
+        // The rest needs the objects of the example scene.
+        guard let cube = named("Cube"), let pedestal = named("Pedestal"), let camera = named("Camera"),
+            named("Gem") != nil
+        else {
+            report.notes.append("editing checks skipped: this project is not examples/basic-scene")
+            return
+        }
+        let objectCount = model.snapshot?.scene.objects.count ?? 0
+
+        // Create, through the same command as the Object menu.
+        commands.perform("object.new.cube")
+        await pause(0.3)
+        guard let created = model.selection.last, model.selection.count == 1, let crate = model.snapshot?.object(created)
+        else {
+            check("New Cube creates and selects an object", false, "selection: \(model.selection.count)")
+            return
+        }
+        check(
+            "New Cube creates and selects an object",
+            crate.name == "Cube" && crate.id != cube.id && model.snapshot?.scene.objects.count == objectCount + 1
+                && (try? session.stats().objects) == objectCount + 1 && crate.components["MeshRenderer"] != nil,
+            "\(model.snapshot?.scene.objects.count ?? 0) objects")
+        check(
+            "the window shows unsaved changes and Undo names the step",
+            model.edit.modified && window.isDocumentEdited && window.subtitle.hasSuffix("Edited")
+                && commands.command("edit.undo")?.title() == "Undo New Cube" && commands.isEnabled("file.save"),
+            "\(window.subtitle) / \(commands.command("edit.undo")?.title() ?? "")")
+
+        // Rename and edit single properties.
+        model.rename(created, to: "Crate")
+        model.setProperty(component: "Transform", path: ["position", "0"], value: .number(2.5), label: "Change Position")
+        model.setProperty(component: "Transform", path: ["rotationDegrees", "1"], value: .number(90), label: "Change Rotation")
+        await pause(0.2)
+        let edited = model.snapshot?.object(created)
+        let angles = edited?.transform.rotationDegrees ?? []
+        check(
+            "rename, one position axis and one rotation angle are edited alone",
+            edited?.name == "Crate" && edited?.transform.position == [2.5, 0, 0] && angles.count == 3
+                && abs(angles[0]) < 0.01 && abs(angles[1] - 90) < 0.01 && abs(angles[2]) < 0.01
+                && edited?.transform.scale == [1, 1, 1],
+            "position \(edited?.transform.position ?? []), rotation \(angles)")
+
+        // An invalid value is refused with a reason and changes nothing.
+        let revisionBefore = editorState()?.sceneRevision
+        model.select(ordered: [camera.id])
+        model.setProperty(component: "Camera", path: ["near"], value: .number(-1), label: "Change Near")
+        await pause(0.2)
+        check(
+            "an invalid value is refused with its reason",
+            editorState()?.sceneRevision == revisionBefore && (controller.lastReportedError ?? "").contains("near"),
+            controller.lastReportedError ?? "no message")
+
+        // Components and their dependencies.
+        model.select(ordered: [created])
+        model.addComponent("RigidBody")
+        await pause(0.2)
+        let withBody = model.snapshot?.object(created)
+        model.removeComponent("Collider")
+        await pause(0.2)
+        check(
+            "Add Component brings what it needs, and a needed component cannot be removed",
+            withBody?.components["RigidBody"] != nil && withBody?.components["Collider"] != nil
+                && model.snapshot?.object(created)?.components["Collider"] != nil
+                && (controller.lastReportedError ?? "").contains("needs"),
+            controller.lastReportedError ?? "")
+
+        // Duplicate, delete, undo, redo.
+        commands.perform("edit.duplicate")
+        await pause(0.2)
+        let duplicate = model.selection.last.flatMap { model.snapshot?.object($0) }
+        commands.perform("edit.delete")
+        await pause(0.2)
+        let afterDelete = model.snapshot?.scene.objects.count
+        commands.perform("edit.undo")
+        await pause(0.2)
+        let afterUndo = model.snapshot?.scene.objects.count
+        commands.perform("edit.redo")
+        await pause(0.2)
+        check(
+            "duplicate, delete, undo and redo",
+            duplicate?.name == "Crate 2" && duplicate?.id != created && afterDelete == objectCount + 1
+                && afterUndo == objectCount + 2 && model.snapshot?.scene.objects.count == objectCount + 1
+                && model.selection.isEmpty && (try? session.stats().objects) == objectCount + 1,
+            "duplicate “\(duplicate?.name ?? "none")”, counts \(afterDelete ?? 0)/\(afterUndo ?? 0)")
+
+        // Hierarchy.
+        model.select(ordered: [created])
+        model.reparent([created], to: pedestal.id)
+        await pause(0.2)
+        let childParent = model.snapshot?.object(created)?.parent
+        model.reparent([pedestal.id], to: created)
+        await pause(0.2)
+        check(
+            "reparenting works and a cycle is refused",
+            childParent == pedestal.id && model.snapshot?.object(pedestal.id)?.parent == nil
+                && (controller.lastReportedError ?? "").contains("inside itself"),
+            controller.lastReportedError ?? "")
+        commands.perform("object.moveToRoot")
+        await pause(0.2)
+        let canMoveUp = commands.isEnabled("object.moveUp")
+        commands.perform("object.moveUp")
+        await pause(0.2)
+        let order = model.snapshot?.scene.objects.map(\.id) ?? []
+        check(
+            "Move to Root and Move Up reorder the scene",
+            model.snapshot?.object(created)?.parent == nil && canMoveUp
+                && order.firstIndex(of: created).map { $0 < order.count - 1 } == true)
+
+        // Several objects at once.
+        model.select(ordered: [cube.id, created])
+        model.setActive(false)
+        await pause(0.2)
+        let bothInactive = model.selectedObjects.count == 2 && model.selectedObjects.allSatisfy { !$0.active }
+        commands.perform("edit.undo")
+        await pause(0.2)
+        check(
+            "an edit applies to every selected object as one undo step",
+            bothInactive && model.selectedObjects.allSatisfy(\.active))
+
+        // Picking: look at the cube, then click the middle of the viewport.
+        window.makeFirstResponder(view)
+        model.select(ordered: [cube.id])
+        commands.perform("object.focus")
+        model.select(ordered: [])
+        await pause(0.4)
+        let center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+        if let down = mouseEvent(.leftMouseDown, view, x: center.x, y: center.y),
+            let up = mouseEvent(.leftMouseUp, view, x: center.x, y: center.y)
+        {
+            view.mouseDown(with: down)
+            view.mouseUp(with: up)
+            _ = await waitUntil(1) { !model.selection.isEmpty }
+            check("a click in the viewport selects the object under the pointer", model.selection == [cube.id])
+            // A click on nothing clears the selection.
+            if let downSky = mouseEvent(.leftMouseDown, view, x: 6, y: 6), let upSky = mouseEvent(.leftMouseUp, view, x: 6, y: 6) {
+                view.mouseDown(with: downSky)
+                view.mouseUp(with: upSky)
+                _ = await waitUntil(1) { model.selection.isEmpty }
+                check("a click on the background clears the selection", model.selection.isEmpty)
+            }
+        }
+
+        // Gizmo: find a handle with the pointer, drag it, release.
+        model.select(ordered: [cube.id])
+        commands.perform("tool.move")
+        await pause(0.3)
+        // Pictures for a human: the gizmo in the viewport, the inspector beside it.
+        let gizmoPicture = reportURL.deletingLastPathComponent().appendingPathComponent("studio-gizmo.png")
+        try? FileManager.default.removeItem(at: gizmoPicture)
+        try? session.requestScreenshot(to: gizmoPicture)
+        _ = await waitUntil(3) { FileManager.default.fileExists(atPath: gizmoPicture.path) }
+        await pause(0.2)
+        let editorColors = distinctColors(in: gizmoPicture)
+        check(
+            "the editing viewport draws the scene with its overlay", editorColors >= 24,
+            "\(editorColors) distinct colors; \(windowState(window))")
+        savePicture(of: window, named: "studio-editing.png")
+        func findHandle() async -> (CGPoint, Int)? {
+            for radius in [30.0, 50.0, 70.0, 90.0] {
+                for step in 0..<24 {
+                    let angle = Double(step) / 24 * 2 * .pi
+                    let point = CGPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle))
+                    guard let move = mouseEvent(.mouseMoved, view, x: point.x, y: point.y) else { continue }
+                    view.mouseMoved(with: move)
+                    await pause(0.03)
+                    if let axis = editorState()?.hoveredAxis { return (point, axis) }
+                }
+            }
+            return nil
+        }
+        func drag(from start: CGPoint, cancel: Bool) async -> Bool {
+            let end = CGPoint(x: start.x + (start.x - center.x) * 1.5, y: start.y + (start.y - center.y) * 1.5)
+            guard let down = mouseEvent(.leftMouseDown, view, x: start.x, y: start.y),
+                let move = mouseEvent(.leftMouseDragged, view, x: end.x, y: end.y),
+                let up = mouseEvent(.leftMouseUp, view, x: end.x, y: end.y)
+            else { return false }
+            view.mouseDown(with: down)
+            await pause(0.05)
+            let dragging = editorState()?.dragging == true
+            view.mouseDragged(with: move)
+            await pause(0.1)
+            if cancel, let escape = keyEvent("\u{1B}", keyCode: 53, in: window) {
+                view.keyDown(with: escape)
+                await pause(0.05)
+            }
+            view.mouseUp(with: up)
+            await pause(0.2)
+            return dragging
+        }
+        if let (handle, axis) = await findHandle() {
+            let before = model.snapshot?.object(cube.id)?.transform.position ?? []
+            let revision = editorState()?.sceneRevision ?? 0
+            let cameraBefore = try? session.cameraState()
+
+            let cancelled = await drag(from: handle, cancel: true)
+            check(
+                "Escape abandons a gizmo drag without changing the scene",
+                cancelled && editorState()?.sceneRevision == revision
+                    && model.snapshot?.object(cube.id)?.transform.position == before)
+
+            if let move = mouseEvent(.mouseMoved, view, x: handle.x, y: handle.y) { view.mouseMoved(with: move) }
+            await pause(0.1)
+            let dragged = await drag(from: handle, cancel: false)
+            let after = model.snapshot?.object(cube.id)?.transform.position ?? []
+            let changed = zip(before, after).enumerated().filter { abs($0.element.0 - $0.element.1) > 0.001 }.map(\.offset)
+            check(
+                "dragging a move handle moves the object along that axis, as one undo step",
+                dragged && changed == [axis] && editorState()?.sceneRevision == revision + 1
+                    && model.snapshot?.undoLabel == "Move" && editorState()?.dragging == false,
+                "axis \(["X", "Y", "Z"][axis]): \(before) -> \(after)")
+            check(
+                "the camera does not orbit while a handle is dragged", (try? session.cameraState()) == cameraBefore)
+            commands.perform("edit.undo")
+            await pause(0.2)
+            check("undo puts the object back", model.snapshot?.object(cube.id)?.transform.position == before)
+        } else {
+            check("dragging a move handle moves the object along that axis, as one undo step", false, "no handle found under the pointer")
+        }
+
+        // Keys: tools only while the viewport has the keyboard.
+        window.makeFirstResponder(view)
+        if let e = keyEvent("e", keyCode: 14, in: window) { NSApp.sendEvent(e) }
+        await pause(0.1)
+        let rotateFromViewport = model.edit.tool == .rotate
+        window.selectKeyView(following: view)  // the filter field of the navigator
+        await pause(0.1)
+        let typingInField = window.firstResponder is NSText
+        if let w = keyEvent("w", keyCode: 13, in: window) { NSApp.sendEvent(w) }
+        await pause(0.1)
+        let toolKept = model.edit.tool == .rotate
+        let undoInField = commands.command("edit.undo")?.title() == "Undo" && !commands.isEnabled("edit.delete")
+        if let delete = keyEvent("\u{7F}", keyCode: 51, in: window) { NSApp.sendEvent(delete) }
+        window.makeFirstResponder(view)
+        commands.perform("tool.select")
+        await pause(0.1)
+        check(
+            "tool keys act in the viewport and are plain text in a field",
+            rotateFromViewport && typingInField && toolKept && undoInField && model.edit.tool == .select,
+            "viewport e: \(rotateFromViewport), field has focus: \(typingInField), tool kept: \(toolKept), text undo: \(undoInField)")
+
+        // Import a model and place it.
+        let download = scratch.appendingPathComponent("rock.glb")
+        try? FileManager.default.copyItem(at: copy.appendingPathComponent("assets/models/gem.glb"), to: download)
+        let imported = model.importModel(from: download)
+        if let imported { model.addModelToScene(path: imported) }
+        await pause(0.4)
+        let placed = model.selection.last.flatMap { model.snapshot?.object($0) }
+        let note = scratch.appendingPathComponent("notes.txt")
+        try? "x".write(to: note, atomically: true, encoding: .utf8)
+        let refused = model.importModel(from: note) == nil
+        await pause(0.1)
+        check(
+            "a model is imported into the project and placed in the scene",
+            imported == "models/rock.glb" && model.assets.contains { $0.path == "models/rock.glb" }
+                && FileManager.default.fileExists(atPath: copy.appendingPathComponent("assets/models/rock.glb").path)
+                && placed?.name == "rock" && placed?.components["MeshRenderer"]?.value(at: ["mesh", "model"])?.string == imported
+                && refused && (controller.lastReportedError ?? "").contains(".glb"),
+            "\(imported ?? "not imported"), placed “\(placed?.name ?? "none")”")
+
+        // A component Studio does not know must survive everything.
+        model.perform(
+            "New Marker",
+            [.createObject(name: "Marker", parent: pedestal.id, components: ["Mystery": .object(["level": .number(7)])])])
+        await pause(0.2)
+
+        // Save, then check what is on disk.
+        let scenePath = copy.appendingPathComponent("scenes/Main.scene.json")
+        let unsavedOnDisk = (try? String(contentsOf: scenePath, encoding: .utf8))?.contains("Crate") == true
+        commands.perform("file.save")
+        await pause(0.2)
+        let savedText = (try? String(contentsOf: scenePath, encoding: .utf8)) ?? ""
+        let savedObjects = model.snapshot?.scene.objects ?? []
+        check(
+            "Save writes the scene and clears the unsaved mark",
+            !unsavedOnDisk && savedText.contains("\"Crate\"") && savedText.contains("\"Mystery\"")
+                && !model.edit.modified && !window.isDocumentEdited && !commands.isEnabled("file.save"),
+            "\(savedObjects.count) objects")
+
+        // Unsaved changes: Cancel keeps everything, Don't Save drops the change.
+        model.rename(created, to: "Never Saved")
+        await pause(0.1)
+        controller.unsavedAnswerWithoutDialog = .cancel
+        let questions = controller.unsavedQuestions
+        let closedOnCancel = controller.requestCloseProject()
+        controller.workspace?.window?.performClose(nil)
+        await pause(0.3)
+        check(
+            "closing with unsaved changes asks, and Cancel keeps the project open",
+            !closedOnCancel && controller.hasProject && controller.workspace != nil
+                && controller.unsavedQuestions == questions + 2 && model.edit.modified)
+        controller.unsavedAnswerWithoutDialog = .discard
+        controller.workspace?.window?.performClose(nil)
+        await pause(0.5)
+        let closedOnDiscard = !controller.hasProject && controller.isWelcomeVisible
+
+        // Reopen: exactly what was saved, nothing more.
+        controller.openProject(at: copy)
+        _ = await waitUntil(5) { model.viewport?.isAttached == true }
+        await pause(0.4)
+        let reopened = model.snapshot?.scene.objects ?? []
+        check(
+            "the scene reopens exactly as saved, without the discarded change",
+            closedOnDiscard && reopened == savedObjects && !reopened.isEmpty && !model.edit.modified
+                && named("Never Saved") == nil && named("Marker")?.components["Mystery"] == .object(["level": .number(7)])
+                && named("Gem") != nil && (try? model.session?.stats().objects) == savedObjects.count,
+            "\(reopened.count) objects, saved \(savedObjects.count)")
+
+        // Save from the question.
+        if let crateNow = named("Crate") {
+            model.rename(crateNow.id, to: "Saved On Close")
+            await pause(0.1)
+            controller.unsavedAnswerWithoutDialog = .save
+            let closed = controller.requestCloseProject()
+            await pause(0.4)
+            controller.openProject(at: copy)
+            _ = await waitUntil(5) { model.viewport?.isAttached == true }
+            await pause(0.3)
+            check("Save in the question saves before closing", closed && named("Saved On Close") != nil && !model.edit.modified)
+        }
+    }
+
+    // MARK: Play
+
+    private func liveNumber(_ id: UUID, _ component: String, _ path: [String]) -> Double? {
+        model.live.values[id]?[component]?.value(at: path)?.number
+    }
+
+    /// Play, Pause and Stop: the game runs in a world of its own, in the same
+    /// viewport, and the scene being edited comes back untouched.
+    private func playChecks(original: URL) async {
+        let commands = controller.commands
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("d2o-play-\(UUID().uuidString)")
+        let copy = scratch.appendingPathComponent("Play Test")
+        defer {
+            if model.edit.isPlaying { model.stop() }
+            controller.unsavedAnswerWithoutDialog = .discard
+            controller.openProject(at: original)
+            try? FileManager.default.removeItem(at: scratch)
+        }
+        do {
+            try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: original, to: copy)
+        } catch {
+            check("a copy of the project is made for the play checks", false, "\(error)")
+            return
+        }
+        controller.openProject(at: copy)
+        guard await waitUntil(5, { model.viewport?.isAttached == true && model.projectURL == copy.standardizedFileURL }),
+            let view = model.viewport, let window = view.window, let session = model.session
+        else {
+            check("the copy opens for the play checks", false, controller.lastReportedError ?? "")
+            return
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        await pause(0.5)
+
+        guard let body = model.snapshot?.scene.objects.first(where: { $0.components["RigidBody"]?.value(at: ["type"])?.string == "dynamic" }),
+            let camera = named("Camera")
+        else {
+            report.notes.append("play checks skipped: the project has no dynamic body or no object named Camera")
+            return
+        }
+
+        // A behavior added and set in the editor, not saved: Play must use it.
+        model.select(ordered: [body.id])
+        model.addComponent("Health")
+        model.setProperty(component: "Health", path: ["initial"], value: .number(40), label: "Change Initial")
+        await pause(0.2)
+        let editedObjects = model.snapshot?.scene.objects ?? []
+        let undoLabel = model.snapshot?.undoLabel
+        let startY = body.transform.position[1]
+        let attachesBefore = view.attachCount
+
+        let ticksBefore = ticks()
+        let playStart = CFAbsoluteTimeGetCurrent()
+        commands.perform("run.play")
+        let started = await waitUntil(3) { model.edit.play == .playing && ticks() > ticksBefore + 2 }
+        let playMs = (CFAbsoluteTimeGetCurrent() - playStart) * 1000
+        report.measurements["play_start_ms"] = playMs
+        check(
+            "Play starts the game in under a second", started && playMs < 1000,
+            String(format: "%.0f ms until the game draws", playMs))
+        check(
+            "while playing: marked in the window, viewport framed, editing commands off",
+            window.subtitle.hasSuffix("Playing") && view.showsPlayFrame && view.isAttached
+                && !commands.isEnabled("object.new.cube") && !commands.isEnabled("edit.undo")
+                && !commands.isEnabled("tool.move") && commands.isEnabled("run.stop") && commands.isEnabled("run.pause")
+                && !commands.isEnabled("run.play"),
+            window.subtitle)
+        verifyGeometry("while the game runs")
+
+        // The game simulates: the dynamic body falls, and Health is alive.
+        _ = await waitUntil(3) { (liveNumber(body.id, "Transform", ["position", "1"]) ?? startY) < startY - 0.2 }
+        let fallenY = liveNumber(body.id, "Transform", ["position", "1"]) ?? startY
+        check(
+            "the game simulates physics and runs the behaviors",
+            fallenY < startY - 0.2 && liveNumber(body.id, "Health", ["current"]) == 40,
+            String(format: "body y %.2f -> %.2f, health %.0f", startY, fallenY, liveNumber(body.id, "Health", ["current"]) ?? -1))
+        check(
+            "the scene being edited does not move while the game runs",
+            model.snapshot?.scene.objects == editedObjects && model.snapshot?.object(body.id)?.transform.position[1] == startY)
+
+        // What the game shows: the view of the scene's camera.
+        let picture = reportURL.deletingLastPathComponent().appendingPathComponent("studio-play.png")
+        try? FileManager.default.removeItem(at: picture)
+        try? session.requestScreenshot(to: picture)
+        _ = await waitUntil(5) { FileManager.default.fileExists(atPath: picture.path) }
+        await pause(0.2)
+        let colors = distinctColors(in: picture)
+        check(
+            "the game draws the scene through its camera", colors >= 24,
+            "\(colors) distinct colors; \(windowState(window))")
+        savePicture(of: window, named: "studio-playing.png")
+
+        // A refused edit says why.
+        model.rename(body.id, to: "Renamed While Playing")
+        await pause(0.1)
+        check(
+            "an edit attempted while playing is refused with a reason",
+            (controller.lastReportedError ?? "").contains("Stop the game") && model.snapshot?.object(body.id)?.name == body.name)
+
+        // Pause freezes the simulation, Resume continues it.
+        commands.perform("run.pause")
+        await pause(0.4)
+        let pausedY = liveNumber(body.id, "Transform", ["position", "1"])
+        let pausedTicks = ticks()
+        await pause(0.6)
+        let stillY = liveNumber(body.id, "Transform", ["position", "1"])
+        check(
+            "Pause freezes the simulation and keeps drawing",
+            model.edit.play == .paused && window.subtitle.hasSuffix("Paused") && pausedY == stillY
+                && ticks() > pausedTicks + 10 && commands.command("run.play")?.title() == "Resume",
+            "y \(pausedY ?? -1) -> \(stillY ?? -1)")
+        commands.perform("run.play")
+        await pause(0.3)
+        check("Resume continues the game", model.edit.play == .playing)
+
+        // Stop: the editor is back, with the scene exactly as it was.
+        commands.perform("run.stop")
+        let editorBack = await waitUntil(3) { model.edit.play == .stopped && view.isAttached }
+        let afterStop = ticks()
+        let drawing = await waitUntil(3) { ticks() > afterStop + 20 }
+        check(
+            "Stop gives the viewport back with the scene untouched",
+            editorBack && drawing && model.snapshot?.scene.objects == editedObjects && model.snapshot?.undoLabel == undoLabel
+                && !view.showsPlayFrame && !window.subtitle.contains("Play") && model.live.values.isEmpty
+                && commands.isEnabled("object.new.cube") && commands.isEnabled("edit.undo") && view.lastError == nil,
+            window.subtitle)
+        check(
+            "Play and Stop hand the viewport over without detaching the view from the session",
+            view.attachCount == attachesBefore, "the view was attached \(view.attachCount) time(s) in all")
+        verifyGeometry("after Stop")
+
+        // No camera, no game: said before anything changes.
+        model.select(ordered: [camera.id])
+        model.setActive(false)
+        await pause(0.2)
+        commands.perform("run.play")
+        await pause(0.3)
+        check(
+            "Play without an active camera is refused with what to do",
+            model.edit.play == .stopped && (controller.lastReportedError ?? "").contains("no active camera"),
+            controller.lastReportedError ?? "")
+        commands.perform("edit.undo")
+        await pause(0.2)
+
+        // Twenty rounds, watching memory.
+        for _ in 0..<2 {
+            commands.perform("run.play")
+            await pause(0.3)
+            commands.perform("run.stop")
+            await pause(0.3)
+        }
+        await pause(0.5)
+        let memoryBefore = footprintMiB()
+        var failures: [String] = []
+        var peak = 0.0
+        for round in 1...20 {
+            commands.perform("run.play")
+            if !(await waitUntil(2) { model.edit.play == .playing }) { failures.append("round \(round): did not start") }
+            await pause(0.15)
+            peak = max(peak, footprintMiB())
+            commands.perform("run.stop")
+            if !(await waitUntil(2) { model.edit.play == .stopped && view.isAttached }) {
+                failures.append("round \(round): did not stop")
+            }
+            await pause(0.1)
+        }
+        await pause(1.0)
+        let memoryAfter = footprintMiB()
+        report.measurements["footprint_before_play_cycles_mib"] = memoryBefore
+        report.measurements["footprint_after_20_play_cycles_mib"] = memoryAfter
+        report.measurements["footprint_peak_while_playing_mib"] = peak
+        check(
+            "20 Play/Stop rounds without error", failures.isEmpty && view.lastError == nil && model.errorMessage == nil,
+            failures.joined(separator: "; "))
+        check(
+            "memory stable across the Play/Stop rounds (under 5 % growth)", memoryAfter < memoryBefore * 1.05,
+            String(format: "%.1f -> %.1f MiB, peak while playing %.1f MiB", memoryBefore, memoryAfter, peak))
+        check(
+            "the scene is still exactly as edited after the rounds", model.snapshot?.scene.objects == editedObjects)
+        verifyGeometry("after the Play/Stop rounds")
+
+        await exportChecks(scratch: scratch, body: body)
+
+        // Closing the project while the game runs ends the game too.
+        commands.perform("run.play")
+        await pause(0.3)
+        controller.unsavedAnswerWithoutDialog = .discard
+        let closed = controller.requestCloseProject()
+        await pause(0.4)
+        check("closing the project while playing ends the game cleanly", closed && !controller.hasProject && controller.isWelcomeVisible)
+    }
+
+    // MARK: Export
+
+    /// Exports the open project, moves the game somewhere else and runs it
+    /// there: it must work without Studio and without the project folder.
+    private func exportChecks(scratch: URL, body: SceneObject) async {
+        guard controller.runtimeURL != nil else {
+            report.notes.append("export checks skipped: this build of Studio has no runtime inside (debug build)")
+            return
+        }
+        let app = scratch.appendingPathComponent("Exported/Play Test.app")
+        try? FileManager.default.createDirectory(at: app.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // The scene has unsaved changes (Health on the body): they must be in the game.
+        controller.unsavedAnswerWithoutDialog = .save
+        let start = CFAbsoluteTimeGetCurrent()
+        let exported = controller.exportGame(to: app)
+        report.measurements["export_ms"] = (CFAbsoluteTimeGetCurrent() - start) * 1000
+        // The executable is named after the project, not after its folder.
+        let executableName = GameExporter.slug(model.projectName ?? "")
+        let executable = app.appendingPathComponent("Contents/MacOS/\(executableName)")
+        check(
+            "Export Game builds a standalone application and saves the scene first",
+            exported && FileManager.default.isExecutableFile(atPath: executable.path)
+                && FileManager.default.fileExists(atPath: app.appendingPathComponent("Contents/Resources/project/project.json").path)
+                && GameExporter.isExportedGame(app) && !model.edit.modified,
+            "executable “\(executableName)”")
+        guard exported else { return }
+        if let size = try? FileManager.default.subpathsOfDirectory(atPath: app.path).reduce(0, { total, path in
+            total + ((try? FileManager.default.attributesOfItem(atPath: app.appendingPathComponent(path).path)[.size] as? Int) ?? 0)
+        }) {
+            report.measurements["exported_game_mib"] = Double(size) / 1_048_576
+        }
+
+        // Far from the project and from Studio.
+        let elsewhere = FileManager.default.temporaryDirectory.appendingPathComponent("d2o-game-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: elsewhere) }
+        let moved = elsewhere.appendingPathComponent("Play Test.app")
+        do {
+            try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: app, to: moved)
+        } catch {
+            check("the exported game runs on its own, away from the project", false, "\(error)")
+            return
+        }
+        let process = Process()
+        process.executableURL = moved.appendingPathComponent("Contents/MacOS/\(executableName)")
+        process.arguments = ["--smoke-frames", "120"]
+        process.currentDirectoryURL = elsewhere
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        var output = ""
+        do {
+            try process.run()
+            let finished = await waitUntil(40) { !process.isRunning }
+            if !finished { process.terminate() }
+            output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            check(
+                "the exported game runs on its own, away from the project",
+                finished && process.terminationStatus == 0 && output.contains("SMOKE PASS main scene loaded")
+                    && output.contains("SMOKE PASS fixed simulation ran"),
+                "exit \(process.terminationStatus)")
+            check(
+                "the exported game runs the same behaviors with the saved settings",
+                output.contains("SMOKE health \(body.name) current=40 max=100"),
+                output.split(separator: "\n").first { $0.contains("health") }.map(String.init) ?? "no health line")
+        } catch {
+            check("the exported game runs on its own, away from the project", false, "\(error)")
+        }
+        // The game took the front: come back before the checks that need it.
+        NSApp.activate(ignoringOtherApps: true)
+        model.viewport?.window?.makeKeyAndOrderFront(nil)
+        _ = await waitUntil(3) { NSApp.isActive }
     }
 
     private func finish() {

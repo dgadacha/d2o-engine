@@ -1,6 +1,6 @@
-# Plan d'implémentation — D2O Engine, D2O Studio et Project Island
+# Plan d'implémentation — D2O Engine et D2O Studio
 
-Références : `docs/STUDIO_MAC_FIRST_UI_UX.md` (prévaut pour l'éditeur, l'UI/UX et les plateformes) et `docs/CAHIER_DES_CHARGES.md` (moteur et Project Island). Décisions dans `docs/adr/`, vérifications exécutées dans `docs/STATUS.md`.
+Références, de la plus prioritaire à la moins prioritaire : `docs/NATIVE_BEHAVIORS.md` (comportements natifs), `docs/STUDIO_NATIVE_TEMPLATES.md` (templates et jeux vitrines du MVP), `docs/STUDIO_MAC_FIRST_UI_UX.md` (éditeur, UI/UX, plateformes), `docs/CAHIER_DES_CHARGES.md` (moteur ; son jeu « Project Island » est hors périmètre de cette livraison). Décisions dans `docs/adr/`, vérifications exécutées dans `docs/STATUS.md`.
 
 Règles de conduite :
 
@@ -55,39 +55,123 @@ Règles de conduite :
 
 ## M2 — Édition
 
-- [ ] Protocole FFI : commandes groupées, deltas versionnés (le snapshot initial et la révision existent depuis M1)
-- [ ] Scene Navigator : arbre, sélection, renommage, duplication, suppression, reparentage sans cycle
-- [ ] Picking et surbrillance
-- [ ] Gizmos translation, rotation, échelle, local/global
-- [ ] Inspector : Transform en degrés, composants, Add Component
-- [ ] Undo/redo transactionnel, sauvegarde, indicateur de modification
-- [ ] Import d'assets (GLB, PNG/JPEG, audio)
-- [ ] Suppression de `crates/engine-editor` et de `bevy_egui`
-- [ ] Gate : créer et rouvrir une scène sans perte
+- [x] Commandes de scène dans `engine-core` : créer, supprimer, dupliquer, renommer, activer, changer de parent, propriété, composant
+- [x] Historique transactionnel borné, état « modifié » exact après annulation
+- [x] ABI version 3 : commandes groupées, annuler, rétablir, sauver, sélection, outils, catalogue de composants
+- [x] Le viewport d'édition ne simule plus (ADR 0005)
+- [x] Scene Navigator : sélection multiple, création, renommage, duplication, suppression, changement de parent sans cycle, ordre
+- [x] Picking et contour de sélection
+- [x] Gizmos de déplacement, rotation, échelle par axe, repère local ou monde ; un glisser = une étape
+- [x] Inspector construit depuis le catalogue du moteur : Transform en degrés, composants, Add Component avec dépendances, reset et retrait
+- [x] Sauvegarde, indicateur de modification, question à la fermeture
+- [x] Import de modèles `.glb` et placement dans la scène
+- [x] Suppression de `crates/engine-editor` et de `bevy_egui`
+- [x] Gate, partie automatique : créer, éditer, sauver, fermer, rouvrir sans perte
+- [ ] Gate, partie manuelle : glisser-déposer, renommage en ligne, poignées de rotation et d'échelle (liste dans STATUS)
+- [ ] Deltas : ne reconstruire que ce qui change (60 ms par edit à 1000 objets aujourd'hui)
+- [ ] Import d'images et d'audio, identifiants d'assets : avec les systèmes qui s'en servent
 
-## M3 — Gameplay
+## Templates et mode Play — plan validé le 2026-11-30, T1 fait
 
-- [ ] Composants génériques, contrôleur troisième personne, caméra de suivi
-- [ ] Scripting TypeScript sur QuickJS, SDK `engine.d.ts`
-- [ ] Play/Pause/Stop dans un monde isolé, 20 cycles sans fuite
-- [ ] Matériaux Standard et Toon, audio, animation, UI runtime
-- [ ] Gate : scène jouable, monde d'édition intact après Stop
+Source : `docs/STUDIO_NATIVE_TEMPLATES.md` (version 3). Quatre templates au MVP : Empty 3D, First Person, Third Person, Top Down. Platformer et Isometric visibles, désactivés, « Coming Soon ». Trois jeux vitrines construits ensuite par l'utilisateur, guidé pas à pas : INFERNO, STARHOP, ZOMBLAST.
 
-## M4 — Island graybox
+### Audit de l'existant
 
-- [ ] Boucle complète jouable, sans API privée propre au jeu
-- [ ] Gate : parcours du début à la fin
+| Besoin | État |
+| --- | --- |
+| Format de scène, UUID, hiérarchie, validation, écriture atomique | Existe, testé |
+| Composants : Transform, MeshRenderer (primitives, GLB, couleur), Camera, DirectionalLight, Collider (boîte, sphère, capsule, capteur), RigidBody | Existent |
+| Inspecteur, unités, limites, annuler/rétablir | Existe ; il se construit depuis le catalogue du moteur, un nouveau composant y apparaît sans code Swift |
+| Création de projet depuis un template embarqué, sans écrasement, copie indépendante | Existe (`ProjectCreator`), testé ; pas de manifeste, pas d'aperçu, pas de version |
+| Template Empty 3D | Existe, mais avec un sol. La version 3 demande une caméra, une lumière et rien d'autre : le sol est à retirer |
+| Fenêtre New Project | Feuille simple (nom, dossier, liste). Pas de grille de cartes |
+| Simulation à pas fixe 60 Hz, Rapier | Existe dans le runtime et le `player` ; coupée dans l'éditeur |
+| `player` : binaire autonome qui joue un projet | Existe, sans dépendance à l'éditeur |
+| Play / Pause / Stop dans Studio | **Manque** |
+| Entrées de jeu : clavier, souris relative, capture du pointeur, manette, table d'actions | **Manque**. L'ABI ne transmet que le pointeur et la molette |
+| Contrôleur de personnage | **Manque**. Rapier fournit un contrôleur cinématique (sol, pentes, marches) à envelopper |
+| Caméras de jeu : première personne, troisième personne avec évitement, vue de dessus | **Manquent** |
+| Spawn Point, Kill Zone, réapparition, événements de capteur | **Manquent** |
+| Export `.app` autonome | **Manque**. Le `player` existe ; il faut l'assembler avec les données du projet |
+| Scripts TypeScript reliés aux objets | **Manque**. La VM QuickJS existe avec ses limites de temps et de mémoire, rien ne la relie aux objets ; pas de transpilation TypeScript, pas de SDK |
+| HUD, audio, particules, textures, lumières ponctuelles, prefabs, environnement | **Manquent**. Nécessaires aux jeux vitrines, pas aux templates |
 
-## M5 — Polish
+Incompatibilité à lever : le document propose `project.d2o` et `Main.scene` ; le dépôt utilise `project.json` et `scenes/Main.scene.json`, déjà lus, validés et testés partout. Proposition : garder les noms actuels et ajouter seulement `template.json` et `preview.png` à côté du projet.
 
-- [ ] Rendu stylisé, assets, accessibilité, performance, diagnostics
-- [ ] Gate : benchmarks reproductibles et tests UX
+### Décisions à valider
 
-## M6 — Distribution
+1. **Play dans un monde séparé, dans le même processus — à vérifier par un essai.** Play créerait une seconde application Bevy depuis un instantané du document, avec la simulation, et dessinerait dans le même viewport ; Stop la détruirait et rendrait le viewport à l'éditeur. La scène d'édition ne pourrait pas être modifiée par le jeu. Ce qui est déjà validé : détacher et rattacher le viewport d'une session (120 cycles), et des sessions ouvertes l'une après l'autre. Ce qui ne l'est pas : deux applications Bevy vivantes en même temps (deux périphériques graphiques, deux threads de rendu, mémoire en plus). T3 commence donc par cet essai, avec ses critères : 20 cycles Play/Stop sans erreur ni fuite, Play en moins d'une seconde, mémoire mesurée pendant Play. Repli si l'essai échoue : fermer la session d'édition pendant Play et la recréer au Stop depuis le document, que Studio garde (40 ms mesurés à l'ouverture).
+2. **Les contrôleurs et caméras sont des composants génériques du moteur, en Rust**, décrits dans le catalogue : ils apparaissent dans l'inspecteur comme les autres. Un template n'est qu'une scène qui les compose. Aucun nom de template dans le moteur.
+3. **Les templates n'ont pas besoin de scripts.** Les jeux vitrines, oui (arme, ennemis, vagues, HUD). Le scripting TypeScript est donc un chantier séparé, à faire après les quatre templates et avant INFERNO, avec un essai préalable de la transpilation.
+4. **Manette : reportée**, sauf avis contraire. Le document la demande « si backend disponible » ; il n'y en a pas, et l'ajouter touche l'ABI et Swift (framework GameController).
+5. **Clavier AZERTY et QWERTY par position physique des touches** : WASD sur un clavier américain correspond à ZQSD sur un clavier français, sans réglage.
 
-- [ ] Studio.app, export `.app` autonome, documentation
-- [ ] Signature et notarisation si les accès Apple sont disponibles
-- [ ] Gate : lancement sur un autre Mac compatible
+### Étapes
+
+Chaque étape se termine par ses tests, l'auto-test de Studio et une mise à jour de STATUS. Une étape n'est commencée qu'une fois la précédente validée.
+
+- [x] **T1 — Format de template et service de création.** `template.json` validé au lancement (identifiant, versions, aperçu, scène de départ, licences, chemins relatifs), templates fautifs écartés avec leur raison, cartes « Coming Soon » déclarées sans projet, Empty 3D réduit à une caméra et une lumière, origine du template inscrite dans le projet créé, vérification du projet avant de le livrer. First Person, Third Person et Top Down sont déclarés « Coming Soon » tant qu'ils n'existent pas.
+- [ ] **T2 — Fenêtre New Project.** Grille de cartes à la manière de Xcode, quatre actives et deux désactivées, puis nom et emplacement, retour possible. Après création : scène ouverte, niveau cadré, joueur sélectionné. Une carte montre l'aperçu réel de son template dès que celui-ci existe ; d'ici là, une icône. Fichiers : `Welcome/`. Tests : auto-test, VoiceOver et clavier à la main.
+- [ ] **T3 — Play / Pause / Stop.** Monde séparé, boutons et menu Run, ⌘R et ⌘., indicateur de lecture, 20 cycles sans fuite ni mutation de la scène. Fichiers : `engine-editor-api`, `engine-ffi` (ABI 4), `Workspace/`, `Viewport/`. Valide Empty 3D : Play montre la vue de la caméra.
+- [ ] **T4 — Entrées de jeu.** Clavier et souris relative par l'ABI, capture du pointeur pendant Play seulement, libérée par Échap et Stop, touches relâchées à la perte du focus. Table d'actions (Move, Look, Jump, Sprint, Crouch, Interact) éditable. Fichiers : `engine-runtime/input`, `engine-core` (composant), `Viewport/`.
+- [ ] **T5 — Contrôleur de personnage et First Person.** Contrôleur cinématique sur Rapier (sol, gravité, pentes, obstacles, saut, sprint, accroupi si la place le permet), caméra première personne, Spawn Point, Kill Zone. Template First Person avec son arène et son aperçu rendu depuis la scène. Tests : logique de mouvement à pas fixe, collisions, saut à la hauteur réglée.
+- [ ] **T6 — Third Person.** Caméra orbitale avec suivi et évitement des murs, déplacement relatif à la caméra, rotation vers la direction. Template avec sol 30 × 30 m, rampe, plateforme, réapparition, et son aperçu.
+- [ ] **T7 — Top Down.** Caméra inclinée ou orthographique avec suivi doux, déplacement sur le plan, orientation vers le curseur par rayon et plan. Template et aperçu.
+- [ ] **T8 — Export `.app`.** Assemblage du `player` et des données du projet, lancement hors du dépôt. Mesures : création, Play, images par seconde, mémoire.
+- [ ] **T9 — Validation des quatre templates par l'utilisateur.**
+- [ ] **T10 — Scripting TypeScript**, essai puis intégration, et capacités génériques manquantes aux jeux (HUD, audio, raycast, événements), chacune après accord.
+- [ ] **T11 — INFERNO, STARHOP, ZOMBLAST**, construits par l'utilisateur dans Studio, guidé étape par étape. Puis Sample Games sur l'écran d'accueil.
+
+## Comportements natifs — plan validé le 2026-11-30, B1 fait
+
+Source : `docs/NATIVE_BEHAVIORS.md`. Il remplace les étapes T2 à T11 ci-dessus : les contrôleurs et caméras des templates sont les premiers comportements natifs.
+
+### Existant, incomplet, manquant
+
+| Sujet | État | Détail |
+| --- | --- | --- |
+| Objet : UUID stable, nom, hiérarchie, actif, Transform | Existe | |
+| Collider, capteur (Trigger), Rigid Body, Mesh Renderer, Camera | Existent | |
+| Light | Incomplet | Directionnelle seulement |
+| Registre des comportements, source unique côté Rust | Existe en partie | `engine-core/src/catalog.rs` : nom, catégorie, description, valeurs par défaut, bornes, dépendances, type de chaque propriété. Il manque : identifiant stable versionné, activation par composant, événements et actions déclarés, synonymes de recherche, incompatibilités, migrations, propriété de type « référence d'objet » |
+| Inspecteur généré depuis le registre | Existe | Unités, bornes, aide, valeurs mixtes en multi-sélection, Reset et Remove par composant |
+| Inspecteur : Copy/Paste, glisser sur les nombres, favoris et récents, champ de référence avec glisser-déposer | Manque | |
+| Add Component : recherche, catégories, description, dépendances | Existe | Les dépendances sont ajoutées d'office, sans confirmation |
+| Commandes, Undo/Redo, sauvegarde atomique, données inconnues préservées | Existe | |
+| Duplication avec remappage des références internes | Manque | Aujourd'hui les données sont copiées telles quelles ; sans conséquence tant qu'aucun composant ne référence un objet |
+| Simulation à pas fixe 60 Hz, Rapier | Existe | Dans le runtime et le `player` |
+| Play / Stop dans un monde isolé | Manque | |
+| Entrées : actions remappables, clavier, souris relative, capture | Manque | |
+| Les vingt comportements P0 | Manquent | |
+| Liaisons événement → action | Manque | |
+| Prefabs avec overrides | Manque | Requis par Spawner et par Weapon en mode projectile |
+| Masques de collision | Manque | Requis par Weapon, Projectile, Contact Damage, Collectible, Kill Zone |
+| Audio Source, Animator, UI Text, Button | Manquent | |
+| Export `.app` | Manque | Le `player` autonome existe |
+| API TypeScript | Manque | Une VM QuickJS existe, avec limites de temps et de mémoire testées ; rien ne la relie aux objets. À valider par mesure avant de la retenir |
+| Console et diagnostics avant Play | Manque | |
+
+### Conflits tranchés le 2026-11-30 (propositions acceptées)
+
+1. **Format de scène.** Le document propose une liste `behaviors` avec `type`, `version`, `enabled`, `properties`. Le dépôt stocke une table `components`, nom → données, lue et testée partout, et l'inspecteur comme les commandes s'appuient dessus. Proposition : un comportement est un composant comme un autre, dans la même table ; on y ajoute une clé réservée `enabled` et la version vient du registre, avec migration à l'ouverture. Conséquence : **un seul exemplaire d'un comportement par objet**. Deux Timers sur un objet demanderaient deux objets enfants. Si tu veux plusieurs exemplaires, il faut passer à la liste, et réécrire le format et les commandes.
+2. **Valeurs par défaut.** Les deux documents ne donnent pas les mêmes chiffres (champ de vision de la vue subjective 70° ou 75°, vitesse 4 et 7 m/s ou 5 m/s, hauteur de saut ou vitesse de saut). Proposition : les valeurs par défaut des composants suivent le document des comportements ; chaque template règle les siennes selon le document des templates.
+3. **Ordre.** Le document des comportements demande une tranche verticale Health, avec Play/Stop et export, avant les contrôleurs. Le plan des templates mettait l'export en T8. Proposition : suivre l'ordre des comportements.
+4. **Spawn Point.** Le document des templates le cite, celui des comportements non (Checkpoint, Kill Zone, Death Action en mode Respawn). Proposition : pas de composant de plus ; le point d'apparition initial est un Checkpoint marqué comme point de départ.
+
+### Incréments
+
+Chacun se termine par des tests, l'auto-test de Studio, une vérification dans le runtime exporté dès qu'il existe, et ta validation.
+
+- [x] **B1 — Play / Stop, registre étendu, tranche Health** (ADR 0006, fait le 2026-11-30). Essai de deux mondes dans le même processus, avec repli prévu. Registre : identifiant stable, version, `enabled`, événements et actions déclarés. Health de bout en bout : inspecteur, Undo, sauvegarde, Play, Stop qui rend la scène intacte. Export `.app` minimal pour vérifier le même comportement hors de Studio.
+- [ ] **B2 — Entrées et contrôleurs.** Actions remappables, clavier par position physique, souris relative capturée pendant Play seulement. Character Motor (contrôleur physique, sol, pentes, marches, saut), Player Input, First Person Camera : template First Person. Third Person Camera : template Third Person. Top Down Camera et Aim Controller : template Top Down. Fenêtre New Project en grille (ex-T2). Les quatre templates validés par toi.
+- [ ] **B3 — Événements et monde.** Liaisons événement → action (identifiants stables, types vérifiés, file bornée, cycles détectés, références supprimées visibles comme invalides), éditeur de liaisons dans l'inspecteur. Masques de collision. Score, Timer, Collectible, Interactable, Checkpoint, Kill Zone, Death Action.
+- [ ] **B4 — Combat.** Weapon en mode hitscan, Contact Damage, contrats DamageRequest, DamageApplied, Died.
+- [ ] **B5 — Prefabs, IA simple et apparition.** Prefabs avec overrides et remappage des références, Follow Target, Spawner, Projectile et Weapon en mode projectile. Mesures à 100, 500 et 1000 ennemis.
+- [ ] **B6 — Monde et interface de jeu.** Moving Platform avec transport du personnage, UI Text et Button, liaison au HUD, Audio Source, action de redémarrage de scène. Animator si le pipeline d'import le permet, sinon reporté et dit.
+- [ ] **B7 — API TypeScript.** Mesure et audit de la VM, API typée générée depuis le registre, scripts reliés aux objets, propriétés exposées dans l'inspecteur.
+- [ ] **B8 — Les trois jeux.** INFERNO, STARHOP, ZOMBLAST, construits par toi dans Studio, une manipulation à la fois. Chaque blocage devient une amélioration générique, après ton accord. Les comportements P1 ne sont promus que si un jeu l'exige (Wave Director, Door).
+
+Risques : deux mondes Bevy dans un processus (jamais essayé) ; contrôleur de personnage et plateformes mobiles (délicat avec tout moteur physique) ; prefabs (touchent le format, les commandes et l'inspecteur) ; scripting (aucune transpilation TypeScript aujourd'hui) ; mémoire, déjà au-dessus du budget avant Play.
 
 ## Campagne Windows (hors MVP)
 

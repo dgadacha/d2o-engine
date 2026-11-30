@@ -4,12 +4,17 @@
 //! Nothing here depends on Bevy. Files on disk only hold stable UUIDs, never
 //! ECS entities.
 
+pub mod catalog;
+pub mod commands;
 pub mod components;
+pub mod editor;
 pub mod io;
 pub mod paths;
 pub mod project;
 pub mod scene;
 
+pub use commands::{Outcome, SceneCommand};
+pub use editor::SceneEditor;
 pub use project::ProjectFile;
 pub use scene::{SceneError, SceneFile, SceneObject};
 pub use uuid::Uuid;

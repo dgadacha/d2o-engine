@@ -19,12 +19,13 @@ pub struct LaunchOptions {
     pub smoke: Option<SmokeOptions>,
 }
 
-pub const USAGE: &str = "options:\n  --project <dir>       project folder (default: examples/basic-scene)\n  --smoke-frames <n>    run n frames, check the scene, then exit\n  --screenshot <file>   with --smoke-frames, save a PNG of the window";
+pub const USAGE: &str = "options:\n  --project <dir>       project folder (default: the game inside this application, else examples/basic-scene)\n  --smoke-frames <n>    run n frames, check the scene, then exit\n  --screenshot <file>   with --smoke-frames, save a PNG of the window";
 
 impl LaunchOptions {
     /// Parses the arguments that follow the program name.
     pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
-        let mut project = PathBuf::from("examples/basic-scene");
+        let mut project =
+            bundled_project().unwrap_or_else(|| PathBuf::from("examples/basic-scene"));
         let mut frames = None;
         let mut screenshot = None;
 
@@ -79,6 +80,13 @@ impl LaunchOptions {
         })
     }
 
+    /// Name of the project, for the title of the window.
+    pub fn project_name(&self) -> Option<String> {
+        engine_core::ProjectFile::load(&self.project_root)
+            .ok()
+            .map(|project| project.name)
+    }
+
     /// Bevy's default plugins with the window and the asset root of this project.
     pub fn default_plugins(&self, title: &str) -> bevy::app::PluginGroupBuilder {
         DefaultPlugins
@@ -99,6 +107,21 @@ impl LaunchOptions {
                 ..default()
             })
     }
+}
+
+/// Folder of the project inside an exported game, relative to the folder of
+/// the executable: `Game.app/Contents/MacOS/game` plays
+/// `Game.app/Contents/Resources/project`.
+pub const BUNDLED_PROJECT: &str = "../Resources/project";
+
+/// The project shipped next to this executable, when it is an exported game.
+fn bundled_project() -> Option<PathBuf> {
+    let executable = std::env::current_exe().ok()?;
+    let project = executable.parent()?.join(BUNDLED_PROJECT);
+    project
+        .join(engine_core::project::PROJECT_FILE)
+        .is_file()
+        .then_some(project)
 }
 
 #[cfg(test)]

@@ -23,7 +23,7 @@ extern "C" {
 #endif
 
 /* Bumped on any incompatible change of this file. */
-#define D2O_ABI_VERSION 2u
+#define D2O_ABI_VERSION 4u
 
 typedef enum D2OStatus {
     D2O_OK = 0,
@@ -48,7 +48,6 @@ typedef struct D2OSession D2OSession;
 /* Times cover d2o_session_tick as a whole, over the last 240 ticks. */
 typedef struct D2OStats {
     uint64_t ticks;
-    uint64_t fixed_ticks;
     uint32_t objects;
     float tick_ms_p50;
     float tick_ms_p95;
@@ -56,9 +55,43 @@ typedef struct D2OStats {
     uint32_t viewport_attached; /* 0 or 1 */
     uint32_t viewport_width_px;
     uint32_t viewport_height_px;
-    uint32_t reserved;       /* padding, always 0 */
-    uint64_t scene_revision; /* changes when the scene document does */
+    uint32_t reserved; /* padding, always 0 */
 } D2OStats;
+
+typedef enum D2OTool {
+    D2O_TOOL_SELECT = 0,
+    D2O_TOOL_MOVE = 1,
+    D2O_TOOL_ROTATE = 2,
+    D2O_TOOL_SCALE = 3
+} D2OTool;
+
+/* Axes the move and rotate handles follow. Scale always follows the object. */
+typedef enum D2OSpace {
+    D2O_SPACE_WORLD = 0,
+    D2O_SPACE_LOCAL = 1
+} D2OSpace;
+
+typedef enum D2OPlayState {
+    D2O_PLAY_STOPPED = 0,
+    D2O_PLAY_PLAYING = 1,
+    D2O_PLAY_PAUSED = 2
+} D2OPlayState;
+
+/* Cheap to read after every tick: tells what to refresh. Flags are 0 or 1. */
+typedef struct D2OEditorState {
+    uint64_t scene_revision;     /* changes with the document, undo and redo included */
+    uint64_t selection_revision; /* changes with the selection, clicks included */
+    uint32_t modified;           /* the scene differs from its file */
+    uint32_t can_undo;
+    uint32_t can_redo;
+    uint32_t tool;               /* D2OTool */
+    uint32_t space;              /* D2OSpace */
+    uint32_t dragging;           /* a gizmo handle is being dragged */
+    uint32_t grid;
+    uint32_t hovered_axis;       /* gizmo handle under the pointer: 0 none, 1 X, 2 Y, 3 Z */
+    uint32_t play;               /* D2OPlayState */
+    uint32_t reserved;           /* padding, always 0 */
+} D2OEditorState;
 
 /* Editor camera: orbit around `pivot`, angles in radians, distance in meters. */
 typedef struct D2OCameraState {
@@ -105,11 +138,64 @@ int32_t d2o_input_scroll(D2OSession *session, float dx, float dy);
 int32_t d2o_session_stats(D2OSession *session, D2OStats *out_stats);
 int32_t d2o_camera_state(D2OSession *session, D2OCameraState *out_state);
 
-/* The scene document as JSON: {"revision": n, "project": {...}, "scene": {...}},
+int32_t d2o_editor_state(D2OSession *session, D2OEditorState *out_state);
+
+/* The scene document as JSON:
+ *   {"revision": n, "modified": bool, "undoLabel": text|null, "redoLabel": text|null,
+ *    "project": {...}, "scene": {...}}
  * with the same shapes as project.json and the scene file. Read it once, then
- * again only when D2OStats.scene_revision changes. Free with d2o_string_free. */
+ * again only when D2OEditorState.scene_revision changes. Free with d2o_string_free. */
 int32_t d2o_scene_snapshot_json(D2OSession *session, char **out_json);
 void d2o_string_free(char *text);
+
+/* Runs commands as ONE undoable step:
+ *   {"label": "Rename", "commands": [{"type": "rename", "id": "...", "name": "..."}]}
+ * Command types: createObject, deleteObjects, duplicateObjects, rename,
+ * setActive, reparent, setProperty, addComponent, removeComponent (fields in
+ * crates/engine-core/src/commands.rs). All of them apply or none does: on
+ * failure the scene is unchanged and the message says why.
+ * On success *out_json receives {"revision": n, "created": [ids], "deleted": [ids]}
+ * and what was created becomes the selection. Free with d2o_string_free. */
+int32_t d2o_scene_execute(D2OSession *session, const char *request_json, char **out_json);
+
+/* *out_done receives 1 when a step was undone or redone, 0 when there was none. */
+int32_t d2o_scene_undo(D2OSession *session, uint32_t *out_done);
+int32_t d2o_scene_redo(D2OSession *session, uint32_t *out_done);
+
+/* Writes the scene to its file, replacing it in one step. */
+int32_t d2o_scene_save(D2OSession *session);
+
+/* Selection as a JSON list of object ids, the last one being the primary.
+ * Ids that are not in the scene are ignored. */
+int32_t d2o_selection_set(D2OSession *session, const char *ids_json);
+int32_t d2o_selection_json(D2OSession *session, char **out_json);
+
+int32_t d2o_editor_set_tool(D2OSession *session, uint32_t tool);
+int32_t d2o_editor_set_space(D2OSession *session, uint32_t space);
+int32_t d2o_editor_set_grid(D2OSession *session, uint32_t visible);
+/* Abandons the gizmo drag in progress, if any. */
+int32_t d2o_editor_cancel(D2OSession *session);
+/* Turns the editor camera to look at the selection. */
+int32_t d2o_editor_focus_selection(D2OSession *session);
+
+/* Play runs the game in a world of its own, made from a copy of the scene as
+ * it is now, saved or not, and shows it in the viewport. The scene being
+ * edited is never touched: Stop simply gives the viewport back. While the game
+ * runs, d2o_scene_execute, undo and redo are refused.
+ * d2o_play_start fails, changing nothing, when the scene has no active camera. */
+int32_t d2o_play_start(D2OSession *session);
+/* Does nothing when the game is not running. */
+int32_t d2o_play_stop(D2OSession *session);
+/* Freezes or resumes the simulation; the game keeps being drawn. */
+int32_t d2o_play_set_paused(D2OSession *session, uint32_t paused);
+/* Values of the running game, by object then component:
+ *   {"<object id>": {"Transform": {"position": [x, y, z]}, "Health": {"current": 80, "dead": false}}}
+ * "{}" when the game is not running. Free with d2o_string_free. */
+int32_t d2o_play_values_json(D2OSession *session, char **out_json);
+
+/* Built-in components: {"version": 2, "components": [...]}, with defaults and
+ * the description of every property. Needs no session. Free with d2o_string_free. */
+int32_t d2o_catalog_json(char **out_json);
 
 /* Writes a PNG of the viewport after one of the next ticks. */
 int32_t d2o_viewport_screenshot(D2OSession *session, const char *png_path);

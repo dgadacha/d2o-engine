@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+serde_json = { workspace = true }
 bevy = { workspace = true }
 bevy_rapier3d = { workspace = true }
 engine-scripting = { workspace = true }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Any JSON value. Components the editor does not know are still shown.
-public enum JSONValue: Decodable, Equatable, Sendable {
+public enum JSONValue: Codable, Equatable, Sendable {
     case null
     case bool(Bool)
     case number(Double)
@@ -24,6 +24,56 @@ public enum JSONValue: Decodable, Equatable, Sendable {
         } else {
             self = .object(try container.decode([String: JSONValue].self))
         }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .null: try container.encodeNil()
+        case .bool(let value): try container.encode(value)
+        case .number(let value): try container.encode(value)
+        case .string(let value): try container.encode(value)
+        case .array(let value): try container.encode(value)
+        case .object(let value): try container.encode(value)
+        }
+    }
+
+    /// The value found by walking object keys and list positions, if any.
+    public func value(at path: [String]) -> JSONValue? {
+        var current = self
+        for key in path {
+            switch current {
+            case .object(let fields):
+                guard let next = fields[key] else { return nil }
+                current = next
+            case .array(let items):
+                guard let index = Int(key), items.indices.contains(index) else { return nil }
+                current = items[index]
+            default:
+                return nil
+            }
+        }
+        return current
+    }
+
+    public var number: Double? {
+        if case .number(let value) = self { return value }
+        return nil
+    }
+
+    public var string: String? {
+        if case .string(let value) = self { return value }
+        return nil
+    }
+
+    public var bool: Bool? {
+        if case .bool(let value) = self { return value }
+        return nil
+    }
+
+    public var object: [String: JSONValue]? {
+        if case .object(let value) = self { return value }
+        return nil
     }
 
     public var numbers: [Double]? {
@@ -49,9 +99,7 @@ public enum JSONValue: Decodable, Equatable, Sendable {
     }
 
     static func format(_ value: Double) -> String {
-        let rounded = (value * 1000).rounded() / 1000
-        return (rounded == 0 ? 0 : rounded).formatted(
-            .number.precision(.fractionLength(0...3)).grouping(.never).locale(DS.numberLocale))
+        DS.formatNumber(value)
     }
 }
 
@@ -73,6 +121,11 @@ public struct SceneObject: Decodable, Equatable, Identifiable, Sendable {
 
     public var transform: TransformValues {
         TransformValues(components["Transform"])
+    }
+
+    /// False only when the component is there and switched off.
+    public func isEnabled(_ component: String) -> Bool {
+        components[component]?.value(at: ["enabled"])?.bool != false
     }
 
     /// SF Symbol that tells the kind of object at a glance.
@@ -152,6 +205,11 @@ public struct SceneSnapshot: Decodable, Equatable, Sendable {
     }
 
     public let revision: UInt64
+    /// The scene differs from its file.
+    public let modified: Bool
+    /// Name of the step Undo would revert, if any.
+    public let undoLabel: String?
+    public let redoLabel: String?
     public let project: Project
     public let scene: Scene
 

@@ -34,7 +34,6 @@ public struct ViewportSize: Equatable {
 
 public struct EngineStats: Equatable {
     public var ticks: UInt64
-    public var fixedTicks: UInt64
     public var objects: Int
     public var tickMsP50: Float
     public var tickMsP95: Float
@@ -42,8 +41,41 @@ public struct EngineStats: Equatable {
     public var viewportAttached: Bool
     public var viewportWidthPx: UInt32
     public var viewportHeightPx: UInt32
-    /// Changes when the scene document does.
+}
+
+public enum EditorTool: UInt32, CaseIterable, Sendable {
+    case select = 0
+    case move = 1
+    case rotate = 2
+    case scale = 3
+}
+
+/// Axes the move and rotate handles follow.
+public enum EditorSpace: UInt32, CaseIterable, Sendable {
+    case world = 0
+    case local = 1
+}
+
+public enum PlayState: UInt32, Sendable {
+    case stopped = 0
+    case playing = 1
+    case paused = 2
+}
+
+/// Read after every tick: tells what to refresh.
+public struct EditorState: Equatable, Sendable {
     public var sceneRevision: UInt64
+    public var selectionRevision: UInt64
+    public var modified: Bool
+    public var canUndo: Bool
+    public var canRedo: Bool
+    public var tool: EditorTool
+    public var space: EditorSpace
+    public var dragging: Bool
+    public var grid: Bool
+    /// Gizmo handle under the pointer: 0 for X, 1 for Y, 2 for Z.
+    public var hoveredAxis: Int?
+    public var play: PlayState
 }
 
 public struct CameraState: Equatable {
@@ -129,15 +161,13 @@ public final class EngineSession {
         try Self.check(d2o_session_stats(handle, &raw))
         return EngineStats(
             ticks: raw.ticks,
-            fixedTicks: raw.fixed_ticks,
             objects: Int(raw.objects),
             tickMsP50: raw.tick_ms_p50,
             tickMsP95: raw.tick_ms_p95,
             tickMsMax: raw.tick_ms_max,
             viewportAttached: raw.viewport_attached != 0,
             viewportWidthPx: raw.viewport_width_px,
-            viewportHeightPx: raw.viewport_height_px,
-            sceneRevision: raw.scene_revision)
+            viewportHeightPx: raw.viewport_height_px)
     }
 
     public func cameraState() throws -> CameraState {
@@ -151,11 +181,117 @@ public final class EngineSession {
     }
 
     /// The scene document as JSON (see `d2o_scene_snapshot_json`). Read it
-    /// again only when `stats().sceneRevision` changes.
+    /// again only when `editorState().sceneRevision` changes.
     public func sceneSnapshotJSON() throws -> String {
+        try Self.takeString { d2o_scene_snapshot_json(handle, $0) }
+    }
+
+    public func editorState() throws -> EditorState {
+        var raw = D2OEditorState()
+        try Self.check(d2o_editor_state(handle, &raw))
+        return EditorState(
+            sceneRevision: raw.scene_revision,
+            selectionRevision: raw.selection_revision,
+            modified: raw.modified != 0,
+            canUndo: raw.can_undo != 0,
+            canRedo: raw.can_redo != 0,
+            tool: EditorTool(rawValue: raw.tool) ?? .select,
+            space: EditorSpace(rawValue: raw.space) ?? .world,
+            dragging: raw.dragging != 0,
+            grid: raw.grid != 0,
+            hoveredAxis: raw.hovered_axis == 0 ? nil : Int(raw.hovered_axis) - 1,
+            play: PlayState(rawValue: raw.play) ?? .stopped)
+    }
+
+    /// Runs commands as one undoable step (see `d2o_scene_execute`). Returns
+    /// the engine's answer as JSON. On failure the scene is unchanged.
+    public func execute(requestJSON: String) throws -> String {
+        try requestJSON.withCString { request in
+            try Self.takeString { d2o_scene_execute(handle, request, $0) }
+        }
+    }
+
+    /// Returns false when there was nothing to undo.
+    public func undo() throws -> Bool {
+        var done: UInt32 = 0
+        try Self.check(d2o_scene_undo(handle, &done))
+        return done != 0
+    }
+
+    public func redo() throws -> Bool {
+        var done: UInt32 = 0
+        try Self.check(d2o_scene_redo(handle, &done))
+        return done != 0
+    }
+
+    /// Writes the scene to its file.
+    public func save() throws {
+        try Self.check(d2o_scene_save(handle))
+    }
+
+    /// Replaces the selection; the last id is the primary one.
+    public func setSelection(_ ids: [UUID]) throws {
+        let json = "[" + ids.map { "\"\($0.uuidString)\"" }.joined(separator: ",") + "]"
+        try Self.check(json.withCString { d2o_selection_set(handle, $0) })
+    }
+
+    public func selection() throws -> [UUID] {
+        let json = try Self.takeString { d2o_selection_json(handle, $0) }
+        return (try? JSONDecoder().decode([UUID].self, from: Data(json.utf8))) ?? []
+    }
+
+    public func setTool(_ tool: EditorTool) throws {
+        try Self.check(d2o_editor_set_tool(handle, tool.rawValue))
+    }
+
+    public func setSpace(_ space: EditorSpace) throws {
+        try Self.check(d2o_editor_set_space(handle, space.rawValue))
+    }
+
+    public func setGrid(visible: Bool) throws {
+        try Self.check(d2o_editor_set_grid(handle, visible ? 1 : 0))
+    }
+
+    /// Abandons the gizmo drag in progress, if any.
+    public func cancelInteraction() throws {
+        try Self.check(d2o_editor_cancel(handle))
+    }
+
+    public func focusSelection() throws {
+        try Self.check(d2o_editor_focus_selection(handle))
+    }
+
+    /// Starts the game in a world of its own, from the scene as it is now.
+    /// Throws, changing nothing, when the scene cannot be played.
+    public func play() throws {
+        try Self.check(d2o_play_start(handle))
+    }
+
+    /// Ends the game; the scene being edited is exactly as Play left it.
+    public func stop() throws {
+        try Self.check(d2o_play_stop(handle))
+    }
+
+    public func setPaused(_ paused: Bool) throws {
+        try Self.check(d2o_play_set_paused(handle, paused ? 1 : 0))
+    }
+
+    /// Values of the running game, by object id then component name, as JSON.
+    public func playValuesJSON() throws -> String {
+        try Self.takeString { d2o_play_values_json(handle, $0) }
+    }
+
+    /// The engine's catalog of built-in components, as JSON. Needs no session.
+    public static func catalogJSON() throws -> String {
+        try takeString { d2o_catalog_json($0) }
+    }
+
+    /// Calls a function that hands out a string and frees it once copied.
+    private static func takeString(_ call: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> Int32) throws -> String {
         var text: UnsafeMutablePointer<CChar>?
-        try Self.check(d2o_scene_snapshot_json(handle, &text))
+        let status = call(&text)
         defer { d2o_string_free(text) }
+        try check(status)
         return text.map { String(cString: $0) } ?? ""
     }
 

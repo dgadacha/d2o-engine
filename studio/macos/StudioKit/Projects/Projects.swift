@@ -5,6 +5,13 @@ public struct ProjectManifest: Codable, Equatable, Sendable {
     public var schemaVersion: Int
     public var name: String
     public var mainScene: String
+    /// The template the project was created from, for later migrations.
+    public var template: TemplateOrigin?
+
+    public struct TemplateOrigin: Codable, Equatable, Sendable {
+        public var id: String
+        public var version: String
+    }
 
     public static let fileName = "project.json"
 
@@ -28,6 +35,9 @@ public enum ProjectError: LocalizedError, Equatable {
     case alreadyExists(URL)
     case parentMissing(URL)
     case templateMissing(String)
+    case templateUnavailable(String)
+    case notWritable(URL)
+    case brokenProject(String)
 
     public var errorDescription: String? {
         switch self {
@@ -43,47 +53,17 @@ public enum ProjectError: LocalizedError, Equatable {
             "The folder “\(folder.path)” does not exist."
         case .templateMissing(let id):
             "The template “\(id)” is missing from this copy of D2O Studio."
+        case .templateUnavailable(let name):
+            "“\(name)” is not available yet."
+        case .notWritable(let folder):
+            "You don’t have permission to create a project in “\(folder.lastPathComponent)”. Choose another location."
+        case .brokenProject(let reason):
+            "The project could not be prepared: \(reason) Nothing was created."
         }
     }
 }
 
-/// A project template shipped inside the application.
-public struct ProjectTemplate: Identifiable, Equatable, Sendable {
-    public let id: String
-    public let title: String
-    public let summary: String
-    public let url: URL
-}
-
-public struct TemplateLibrary: Sendable {
-    public let templates: [ProjectTemplate]
-
-    /// Titles of the templates Studio knows how to describe. A folder that is
-    /// not listed here is still offered, under its own name.
-    private static let known: [String: (String, String)] = [
-        "empty-3d": ("Empty 3D", "A camera, a sun and a ground.")
-    ]
-
-    /// Lists the folders of `directory` that contain a project.json.
-    public init(directory: URL?) {
-        guard let directory,
-            let entries = try? FileManager.default.contentsOfDirectory(
-                at: directory, includingPropertiesForKeys: nil)
-        else {
-            templates = []
-            return
-        }
-        templates =
-            entries
-            .filter { FileManager.default.fileExists(atPath: $0.appendingPathComponent(ProjectManifest.fileName).path) }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
-            .map { url in
-                let id = url.lastPathComponent
-                let (title, summary) = Self.known[id] ?? (id, "")
-                return ProjectTemplate(id: id, title: title, summary: summary, url: url)
-            }
-    }
-}
+// Templates are in Templates.swift.
 
 public enum ProjectCreator {
     /// Checks a project name: it becomes a folder name.
@@ -100,8 +80,9 @@ public enum ProjectCreator {
 
     /// Copies a template to `parent/name` and names the project. Never
     /// overwrites: fails if the destination exists. The copy is made next to
-    /// the destination and renamed at the end, so that an interrupted
-    /// creation leaves no half-written project under the final name.
+    /// the destination, checked, then renamed: a creation that fails leaves
+    /// nothing under the final name, and only its own staging folder is
+    /// removed. The template itself is never modified.
     public static func create(name: String, in parent: URL, from template: ProjectTemplate) throws -> URL {
         let name = try validate(name: name)
         let files = FileManager.default
@@ -109,28 +90,73 @@ public enum ProjectCreator {
         guard files.fileExists(atPath: parent.path, isDirectory: &isDirectory), isDirectory.boolValue else {
             throw ProjectError.parentMissing(parent)
         }
+        guard files.isWritableFile(atPath: parent.path) else { throw ProjectError.notWritable(parent) }
         let destination = parent.appendingPathComponent(name, isDirectory: true)
         if files.fileExists(atPath: destination.path) { throw ProjectError.alreadyExists(destination) }
-        guard files.fileExists(atPath: template.url.path) else { throw ProjectError.templateMissing(template.id) }
+        guard template.isAvailable, let source = template.projectURL else {
+            throw ProjectError.templateUnavailable(template.title)
+        }
+        // The template may have changed on disk since Studio listed it.
+        guard files.fileExists(atPath: source.path) else { throw ProjectError.templateMissing(template.id) }
+        if case .failure(let issue) = TemplateLibrary.read(template.directory) {
+            throw ProjectError.brokenProject(issue.reason)
+        }
 
         let staging = parent.appendingPathComponent(".\(name).creating-\(UUID().uuidString)", isDirectory: true)
         do {
-            try files.copyItem(at: template.url, to: staging)
+            try files.copyItem(at: source, to: staging)
             var manifest = try ProjectManifest.read(from: staging)
             manifest.name = name
+            manifest.template = .init(id: template.id, version: template.manifest.version)
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             try encoder.encode(manifest).write(
                 to: staging.appendingPathComponent(ProjectManifest.fileName), options: .atomic)
+            let problems = ProjectVerifier.problems(in: staging)
+            if let first = problems.first { throw ProjectError.brokenProject(first) }
             try files.moveItem(at: staging, to: destination)
         } catch {
             try? files.removeItem(at: staging)
-            if files.fileExists(atPath: destination.path), (error as NSError).code == NSFileWriteFileExistsError {
+            let code = (error as NSError).code
+            if files.fileExists(atPath: destination.path), code == NSFileWriteFileExistsError {
                 throw ProjectError.alreadyExists(destination)
             }
+            if code == NSFileWriteNoPermissionError { throw ProjectError.notWritable(parent) }
             throw error
         }
         return destination
+    }
+}
+
+/// Checks that a project folder is complete before it is handed to the user.
+public enum ProjectVerifier {
+    /// What is wrong with the project, in words. Empty when it is sound:
+    /// readable `project.json`, main scene present and readable, and every
+    /// model the scene refers to present under `assets`.
+    public static func problems(in projectRoot: URL) -> [String] {
+        let manifest: ProjectManifest
+        do {
+            manifest = try ProjectManifest.read(from: projectRoot)
+        } catch {
+            return [(error as? LocalizedError)?.errorDescription ?? String(describing: error)]
+        }
+        let sceneURL = projectRoot.appendingPathComponent(manifest.mainScene)
+        guard let data = try? Data(contentsOf: sceneURL) else {
+            return ["the main scene “\(manifest.mainScene)” is missing."]
+        }
+        guard let scene = try? JSONDecoder().decode(SceneSnapshot.Scene.self, from: data) else {
+            return ["the main scene “\(manifest.mainScene)” cannot be read."]
+        }
+        let assets = projectRoot.appendingPathComponent(AssetLibrary.folderName)
+        var problems: [String] = []
+        for object in scene.objects {
+            if let model = object.components["MeshRenderer"]?.value(at: ["mesh", "model"])?.string,
+                !FileManager.default.fileExists(atPath: assets.appendingPathComponent(model).path)
+            {
+                problems.append("the model “\(model)” used by “\(object.name)” is missing.")
+            }
+        }
+        return problems
     }
 }
 

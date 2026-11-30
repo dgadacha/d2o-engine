@@ -79,6 +79,22 @@ public enum DS {
     /// the Mac, like the scene files and the scripts that use them.
     public static let numberLocale = Locale(identifier: "en_US_POSIX")
 
+    /// A scene number as text: at most three decimals, no thousands
+    /// separator, never "-0".
+    public static func formatNumber(_ value: Double) -> String {
+        let rounded = (value * 1000).rounded() / 1000
+        return (rounded == 0 ? 0 : rounded).formatted(
+            .number.precision(.fractionLength(0...3)).grouping(.never).locale(numberLocale))
+    }
+
+    /// Reads a number typed by the user. A decimal comma is accepted, since
+    /// many keyboards type one; anything else that is not a finite number is nil.
+    public static func parseNumber(_ text: String) -> Double? {
+        let cleaned = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard !cleaned.isEmpty, let value = Double(cleaned), value.isFinite else { return nil }
+        return value
+    }
+
     /// WCAG 2 contrast ratio between two sRGB colors, from 1 to 21.
     public static func contrast(_ a: UInt32, _ b: UInt32) -> Double {
         func luminance(_ hex: UInt32) -> Double {

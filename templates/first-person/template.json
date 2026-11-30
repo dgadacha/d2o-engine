@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "first-person",
+  "name": "First Person",
+  "description": "Walk, sprint and jump, seen through the player's eyes.",
+  "category": "Gameplay",
+  "version": "1.0.0",
+  "availability": "comingSoon",
+  "order": 1,
+  "symbol": "eye"
+}

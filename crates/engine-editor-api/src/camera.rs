@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 
-use crate::viewport::{PointerButton, ViewportInput, ViewportInputQueue};
+use crate::viewport::{PointerButton, ViewportInput};
 
 const ORBIT_RADIANS_PER_POINT: f32 = 0.006;
 const ZOOM_PER_SCROLL_POINT: f32 = 0.0025;
@@ -42,6 +42,23 @@ impl OrbitCamera {
         let rotation = Quat::from_euler(EulerRot::YXZ, self.yaw, -self.pitch, 0.0);
         let eye = self.pivot + rotation * Vec3::new(0.0, 0.0, self.distance);
         Transform::from_translation(eye).with_rotation(rotation)
+    }
+
+    /// True while a button holds the camera in an orbit or a pan.
+    pub fn is_busy(&self) -> bool {
+        self.orbiting || self.panning
+    }
+
+    /// Records the pointer position without moving the camera, so that the
+    /// next orbit does not jump after a tool used the pointer.
+    pub fn track_pointer(&mut self, position: Vec2) {
+        self.last_pointer = Some(position);
+    }
+
+    /// Turns the camera to look at a point from a given distance.
+    pub fn focus(&mut self, pivot: Vec3, distance: f32) {
+        self.pivot = pivot;
+        self.distance = distance.clamp(MIN_DISTANCE, MAX_DISTANCE);
     }
 
     /// Applies one input event. Returns true when the camera moved.
@@ -84,24 +101,6 @@ impl OrbitCamera {
                     .clamp(MIN_DISTANCE, MAX_DISTANCE);
                 true
             }
-        }
-    }
-}
-
-pub(crate) fn drive_orbit_camera(
-    mut queue: ResMut<ViewportInputQueue>,
-    mut cameras: Query<(&mut OrbitCamera, &mut Transform)>,
-) {
-    let events = std::mem::take(&mut queue.0);
-    for (mut orbit, mut transform) in &mut cameras {
-        let mut moved = false;
-        for event in &events {
-            // Bypass change detection until something really moved.
-            moved |= orbit.bypass_change_detection().apply(*event);
-        }
-        if moved {
-            orbit.set_changed();
-            *transform = orbit.transform();
         }
     }
 }

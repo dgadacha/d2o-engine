@@ -125,4 +125,30 @@ mod tests {
         assert!(!path.exists());
         fs::remove_dir_all(folder).unwrap();
     }
+
+    /// The scenes shipped with the engine are stored exactly as Save writes
+    /// them: opening one and saving it must not reorder or reformat anything.
+    /// `D2O_REWRITE_SCENES=1 cargo test -p engine-core shipped` rewrites them.
+    #[test]
+    fn shipped_scenes_are_stored_as_save_writes_them() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for path in [
+            "examples/basic-scene/scenes/Main.scene.json",
+            "templates/empty-3d/project/scenes/Main.scene.json",
+            "benchmarks/cubes-1000/scenes/Main.scene.json",
+        ] {
+            let path = root.join(path);
+            let text = fs::read_to_string(&path).unwrap();
+            let canonical = SceneFile::from_json(&text).unwrap().to_json();
+            if std::env::var_os("D2O_REWRITE_SCENES").is_some() {
+                fs::write(&path, &canonical).unwrap();
+            } else {
+                assert!(
+                    text == canonical,
+                    "{} is not in the form Save writes; see the comment of this test",
+                    path.display()
+                );
+            }
+        }
+    }
 }

@@ -39,7 +39,10 @@ public struct PropertyRow<Value: View>: View {
             Text(label)
                 .font(DS.Font.body)
                 .foregroundStyle(DS.Color.textSecondary.color)
-                .frame(width: 84, alignment: .leading)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(width: 100, alignment: .leading)
+                .help(label)
             value
                 .font(DS.Font.body)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -67,13 +70,6 @@ public struct Vector3Value: View {
         self.unit = unit
     }
 
-    public static func format(_ value: Double) -> String {
-        let rounded = (value * 1000).rounded() / 1000
-        // Avoids "-0" for tiny negative numbers.
-        return (rounded == 0 ? 0 : rounded).formatted(
-            .number.precision(.fractionLength(0...3)).grouping(.never).locale(DS.numberLocale))
-    }
-
     public var body: some View {
         HStack(spacing: DS.Space.s) {
             ForEach(Array(zip(["X", "Y", "Z"], values)), id: \.0) { axis, value in
@@ -81,13 +77,13 @@ public struct Vector3Value: View {
                     Text(axis)
                         .font(DS.Font.secondary)
                         .foregroundStyle(DS.Color.textSecondary.color)
-                    Text(Self.format(value) + unit)
+                    Text(DS.formatNumber(value) + unit)
                         .monospacedDigit()
                         .textSelection(.enabled)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(axis) \(Self.format(value))\(unit)")
+                .accessibilityLabel("\(axis) \(DS.formatNumber(value))\(unit)")
             }
         }
     }

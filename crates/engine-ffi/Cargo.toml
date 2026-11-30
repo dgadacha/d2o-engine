@@ -10,3 +10,5 @@ crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 engine-editor-api = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

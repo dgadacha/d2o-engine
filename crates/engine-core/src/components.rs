@@ -17,6 +17,18 @@ pub trait ComponentData: Serialize + DeserializeOwned {
     }
 }
 
+/// Turns typed data into JSON, writing `f32` values the short way (`0.1`).
+///
+/// `serde_json::to_value` widens an `f32` to the nearest `f64`, which a scene
+/// file would then show as `0.10000000149011612`. Going through text keeps
+/// the number a person typed.
+pub fn to_value<T: Serialize>(data: &T) -> serde_json::Value {
+    serde_json::to_string(data)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .expect("component data serializes to JSON")
+}
+
 fn finite(label: &str, values: &[f32]) -> Result<(), String> {
     if values.iter().all(|value| value.is_finite()) {
         Ok(())
@@ -245,6 +257,52 @@ impl ComponentData for RigidBodyData {
     const NAME: &'static str = "RigidBody";
 }
 
+/// Key every component may carry: `false` switches the component off
+/// without removing it or losing its settings. Absent means enabled.
+pub const ENABLED_KEY: &str = "enabled";
+
+/// True unless the component data says `"enabled": false`.
+pub fn is_enabled(value: &serde_json::Value) -> bool {
+    value.get(ENABLED_KEY).and_then(serde_json::Value::as_bool) != Some(false)
+}
+
+/// Hit points of an object. Anything can have health: a character, a crate, a door.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HealthData {
+    /// Largest amount of health.
+    pub max: f32,
+    /// Health when the game starts. Above `max`, the game starts at `max`.
+    pub initial: f32,
+    /// Seconds without damage after each hit.
+    pub invulnerability: f32,
+}
+
+impl Default for HealthData {
+    fn default() -> Self {
+        Self {
+            max: 100.0,
+            initial: 100.0,
+            invulnerability: 0.0,
+        }
+    }
+}
+
+impl ComponentData for HealthData {
+    const NAME: &'static str = "Health";
+
+    fn validate(&self) -> Result<(), String> {
+        positive("max", self.max)?;
+        // `initial` may be above `max`: the game then starts at `max`. Refusing
+        // it would block lowering the maximum before the initial value.
+        positive("initial", self.initial)?;
+        if !(self.invulnerability.is_finite() && self.invulnerability >= 0.0) {
+            return Err("invulnerability must be 0 or more".into());
+        }
+        Ok(())
+    }
+}
+
 /// Validates the JSON of a built-in component. Unknown names are accepted:
 /// they belong to a newer engine or to a plugin and must be preserved.
 pub fn validate_component(name: &str, value: &serde_json::Value) -> Result<(), String> {
@@ -252,7 +310,14 @@ pub fn validate_component(name: &str, value: &serde_json::Value) -> Result<(), S
         let data: T = serde_json::from_value(value.clone()).map_err(|error| error.to_string())?;
         data.validate()
     }
+    if value
+        .get(ENABLED_KEY)
+        .is_some_and(|enabled| !enabled.is_boolean())
+    {
+        return Err(format!("{ENABLED_KEY} must be true or false"));
+    }
     match name {
+        HealthData::NAME => check::<HealthData>(value),
         TransformData::NAME => check::<TransformData>(value),
         MeshRendererData::NAME => check::<MeshRendererData>(value),
         CameraData::NAME => check::<CameraData>(value),

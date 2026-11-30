@@ -49,13 +49,11 @@ jobs:
         if: runner.os == 'macOS'
         run: scripts/build-studio.sh test
       - name: Release build
-        run: cargo build --release --locked -p engine-editor -p player
+        run: cargo build --release --locked -p player
       - uses: actions/upload-artifact@v4
         with:
           name: d2o-${{ matrix.os }}
           path: |
-            target/release/engine-editor
             target/release/player
-            target/release/engine-editor.exe
             target/release/player.exe
           if-no-files-found: error

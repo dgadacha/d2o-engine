@@ -26,19 +26,19 @@ Depuis la racine du dépôt :
 | Vérification | Résultat |
 | --- | --- |
 | `cargo fmt --all --check` | OK |
-| `cargo clippy --workspace --all-targets -- -D warnings` | OK, aucun avertissement |
-| `cargo test --workspace` | 38 tests, 38 réussis |
-| Tests Swift (`EngineBridgeTests` 8, `StudioKitTests` 26) | 34 tests, 34 réussis |
-| Auto-test de Studio, release, `examples/basic-scene`, écran déverrouillé | 56 contrôles sur 56 |
-| Auto-test après l'ajout de trois contrôles (59 au total), écran verrouillé | 55 sur 59 : les trois nouveaux passent ; les quatre échecs dépendent de l'écran (fenêtre visible, image, application active, plein écran). **Une passe à 59 sur 59 reste à faire, écran déverrouillé.** |
-| Test de fumée du player sur `examples/basic-scene` | 4 contrôles sur 4 |
-| Auto-test lancé par `open` (LaunchServices, comme un double-clic) | 54 sur 54 (avant l'ajout des cinq derniers contrôles) |
-| Auto-test sur `benchmarks/cubes-1000` (avant le shell) | 31 sur 31 |
-| CI du commit `e01cfc5` | macOS ARM64 et Windows x64 : succès |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | OK, aucun avertissement |
+| `cargo test --workspace --locked` | 85 tests, 85 réussis |
+| Tests Swift (`EngineBridgeTests` 19, `StudioKitTests` 55) | 74 tests, 74 réussis |
+| Auto-test de Studio, release, `examples/basic-scene` | 104 contrôles sur 104 sur une passe sans toucher au Mac. Puis, avec deux contrôles de plus (106) et le Mac utilisé pendant les passes : 104, 105 et 104 sur 106. Les seuls échecs sont des captures de l'éditeur prises alors que la fenêtre était masquée et Studio en arrière-plan, ce que le test relève lui-même. **Une passe à 106 sur 106 reste à faire, Mac au repos.** |
+| Auto-test de Studio, release, `benchmarks/cubes-1000` | 60 sur 61 : la palette ne s'est pas ouverte, Studio n'étant plus l'application active (voir les limites). Les contrôles d'édition propres à l'exemple y sont sautés. |
+| `git status` sur `examples/`, `benchmarks/`, `templates/` après les passes | propre : l'auto-test n'édite que des copies temporaires |
+| Scènes livrées dans la forme exacte de Save (test `shipped_scenes_are_stored_as_save_writes_them`) | OK après réécriture : ouvrir puis sauver ne réordonne plus rien |
+| Test de fumée du player sur `examples/basic-scene` et sur `templates/empty-3d/project` | 4 contrôles sur 4 chacun |
+| CI du commit `25d3344` (M1) | Windows x64 : succès. macOS : échec à la compilation des tests Swift (un appel de formatage refusé par le Swift du runner). Corrigé depuis, pas encore repassé en CI. |
 
-Tests Rust par crate : `engine-core` 14, `engine-runtime` 8, `engine-scripting` 7, `engine-editor-api` 5, `engine-ffi` 4.
+Tests Rust par crate : `engine-core` 45 (format de scène, commandes, historique, catalogue, écriture atomique, activation des comportements), `engine-runtime` 15 (dont Health : bornes, mort unique, soin, nouvelle vie, invulnérabilité, demandes invalides), `engine-scripting` 7, `engine-editor-api` 12 (caméra, géométrie du picking et des gizmos), `engine-ffi` 6.
 
-Tests Swift de `StudioKit` : contraste des tokens (WCAG AA en clair et en sombre), registre de commandes, recherche floue, création de projet (copie du template, jamais d'écrasement, noms invalides, dossier parent absent), manifeste illisible, récents (ordre, doublons, limite, disque absent), réglages et mises en page endommagés, modèle de scène (arbre, filtre, composants inconnus), angles d'Euler, présentation des composants.
+Tests Swift du pont, contre la vraie bibliothèque Rust : catalogue, édition puis annulation et rétablissement, transaction refusée sans effet, sauvegarde puis réouverture identique, nombres écrits sans bruit (`0.1` reste `0.1`), sélection et outils, 50 éditions puis 50 annulations sans objet en trop.
 
 ### Ce que couvre l'auto-test de Studio
 
@@ -67,42 +67,61 @@ Shell (M1) :
 17. fermer la fenêtre du projet comme l'utilisateur (`performClose`) ferme le projet et affiche Welcome ;
 18. créer un projet avec la feuille New Project ouverte ferme la feuille et Welcome.
 
-Images produites dans `artifacts/` et regardées : viewport (scène éclairée avec ombres), workspace en sombre et en clair, Welcome avec l'icône, feuille New Project, Settings, palette.
+Édition (M2), dans une copie temporaire du projet :
+
+19. un edit (commande, reconstruction du monde, nouvel instantané) prend moins de 100 ms ; annuler chaque étape rend la scène non modifiée ;
+20. New Cube crée et sélectionne l'objet ; la fenêtre marque la scène modifiée et le menu affiche « Undo New Cube » ;
+21. renommer, changer un seul axe de position et un seul angle de rotation, sans toucher aux autres valeurs ;
+22. une valeur invalide est refusée avec sa raison, la scène ne change pas ;
+23. Add Component ajoute aussi ce dont le composant a besoin ; retirer un composant nécessaire est refusé ;
+24. dupliquer, supprimer, annuler, rétablir ;
+25. changer de parent, refus d'un cycle, Move to Root, Move Up ;
+26. un edit sur deux objets sélectionnés forme une seule étape d'annulation ;
+27. un clic dans le viewport sélectionne l'objet sous le pointeur ; un clic dans le vide désélectionne ;
+28. glisser une poignée de déplacement bouge l'objet sur cet axe seul, en une étape ; Échap abandonne le glisser ; la caméra ne tourne pas pendant ce temps ;
+29. Q, W, E, R changent d'outil dans le viewport et restent du texte dans un champ ; ⌘Z y annule le texte ;
+30. un modèle `.glb` est copié dans le projet et placé dans la scène ; un autre format est refusé avec une explication ;
+31. Save écrit le fichier et retire la marque de modification ;
+32. fermer avec des modifications pose la question ; Cancel garde tout, Don't Save jette le changement, Save sauve avant de fermer ;
+33. **gate de M2** : la scène rouverte est exactement celle qui a été sauvée, avec la hiérarchie, le modèle GLB et un composant inconnu de Studio ;
+34. les templates embarqués sont tous valides, Platformer et Isometric annoncés sans être sélectionnables ; le projet créé garde la trace de son template et ne contient pas de `template.json` ;
+35. **Play** : le jeu démarre en moins d'une seconde dans le même viewport ; la fenêtre l'indique, les commandes d'édition sont coupées ;
+36. le jeu simule (un corps tombe) et fait vivre Health avec la valeur réglée dans l'éditeur, non sauvée ; la scène éditée ne bouge pas ;
+37. l'image du jeu vient de la caméra de la scène ; un edit tenté pendant le jeu est refusé avec sa raison ;
+38. Pause fige la simulation et continue de dessiner ; Resume reprend ; Stop rend le viewport et la scène est identique, historique compris ;
+39. Play sans caméra active est refusé avec quoi faire ; 20 cycles Play/Stop sans erreur, mémoire stable ; fermer le projet pendant le jeu arrête le jeu ;
+40. **Export** : `Export Game` sauve la scène, construit une application ; déplacée ailleurs et lancée, elle charge la scène, simule, et porte Health avec la valeur réglée.
+
+Images produites dans `artifacts/` et regardées : viewport (scène éclairée avec ombres), viewport avec grille, contour de sélection et poignées de déplacement, workspace en sombre et en clair, inspecteur éditable et onglet Assets, Welcome avec l'icône, feuille New Project, Settings, palette.
 
 ## Mesures (release)
 
 | Mesure | Valeur | Cible |
 | --- | --- | --- |
-| Coût de `tick` sur le thread principal, médiane | 0,8 à 0,9 ms | — |
-| Coût de `tick`, p95 (trois passes) | 1,2 à 2,0 ms | moitié d'une image : 4,2 ms |
-| Coût de `tick`, pire des 240 dernières images | 2,0 à 4,1 ms | 8,33 ms à 120 Hz |
-| Cadence | 119 à 123 ticks/s sur un écran 120 Hz | — |
-| Ticks quand la fenêtre est minimisée | 0 | cadence réduite si masquée |
+| Coût de `tick` sur le thread principal, médiane | 0,9 ms (8 objets), 0,9 à 1,1 ms (1000 cubes) | — |
+| Coût de `tick`, p95 | 1,4 à 1,9 ms | moitié d'une image : 4,2 ms |
+| Coût de `tick`, pire des 240 dernières images | 1,6 à 6,0 ms | 8,33 ms à 120 Hz |
+| Cadence | 114 à 122 ticks/s sur un écran 120 Hz | — |
+| Un edit de bout en bout, 9 objets | médiane 0,6 ms, pire 1,8 ms | < 100 ms |
+| Un edit de bout en bout, 1002 objets | médiane 60 à 64 ms, pire 73 à 79 ms | < 100 ms |
 | Ouverture d'un projet (création de la session) | 38 à 52 ms | — |
+| Créer un projet depuis Empty 3D et l'ouvrir | 420 ms | < 10 s |
 | Première image après l'attache du viewport | 118 à 135 ms | — |
-| Fermeture d'un projet | 11 à 24 ms | — |
-| Empreinte mémoire, Studio ouvert sur l'exemple | 343 à 349 Mo | < 300 Mo |
-| Empreinte mémoire, 1000 cubes | 342 Mo | — |
-| `D2O Studio.app` | 77 Mio | < 100 Mo |
+| Play : du clic à la première image du jeu | 250 à 310 ms | < 1 s |
+| Export d'un jeu | 240 à 260 ms | — |
+| Jeu exporté (scène d'exemple) | 53 Mio | runtime vide < 30 Mo |
+| `D2O Studio.app` | 134 Mio, dont 53 de runtime | < 100 Mo |
+| Empreinte mémoire au repos, Studio ouvert sur l'exemple | 348 Mo | < 300 Mo |
 
-**Thread principal.** `tick` attendait le thread de rendu, qui attendait lui-même l'écran : p95 autour de 7 ms. Le viewport passe en présentation sans synchronisation verticale (`PresentMode::AutoNoVsync`). La cadence reste celle du display link qui appelle `tick`. Le p95 est descendu à 1,2–2,0 ms.
+**Un edit sur 1000 objets est proche de la limite.** Après chaque commande, le monde est reconstruit en entier depuis le document et Studio relit toute la scène. C'est simple et sûr ; à 1000 objets cela coûte 60 ms. Il faudra ne reconstruire que ce qui a changé avant de viser des scènes plus grandes.
 
-**Mémoire.** Mesurée avec `footprint` sur un lancement normal, fenêtre visible. Avant réglage : 391 à 400 Mo, dont 270 Mo de mémoire graphique.
+**Thread principal.** Le viewport est en présentation sans synchronisation verticale (`PresentMode::AutoNoVsync`) : la cadence est celle du display link qui appelle `tick`. Avant ce réglage, le p95 était autour de 7 ms.
 
-| Essai | Empreinte |
-| --- | --- |
-| Réglages par défaut de Bevy | 391 à 400 Mo |
-| Cartes d'ombre à 1024 au lieu de 2048 | 335 à 338 Mo |
-| Cartes d'ombre à 512 | 326 Mo |
-| Cartes d'ombre à 4096 | 687 Mo |
-| MSAA désactivé | 404 Mo : non concluant |
-| Rendu au quart de la résolution | 392 Mo : non concluant |
-| Rendu au quart et ombres à 512 | 397 Mo, alors que les ombres à 512 seules donnent 326 Mo |
-| Carte d'ombre des lumières ponctuelles à 256 | 679 Mo, inexpliqué |
+**Mémoire.** Au repos, Studio ouvert sur l'exemple : 348 Mo à la fin de B1, comme après M1 (343 à 349). Pendant Play, l'auto-test relève un pic de 110 à 200 Mio au-dessus de l'éditeur seul : deux mondes coexistent.
 
-Retenu : ombres à 1024 dans le viewport d'édition, le player garde 2048. Seul l'effet de la taille des ombres est reproductible (mesuré deux fois). Les essais sur le MSAA et l'échelle de rendu ne prouvent rien : je n'ai pas vérifié que ces réglages étaient bien appliqués, et deux résultats se contredisent. Il reste environ 195 Mo de mémoire graphique dont l'origine n'est pas identifiée, et 105 Mo de tas. Le budget de 300 Mo n'est pas atteint.
+**Deux régimes de mémoire, cause inconnue.** Pendant M2, la même mesure a donné 535 à 595 Mo, et le build de M1 reconstruit donnait alors 523 à 621 Mo : M2 n'était pas en cause. J'avais supposé que deux écrans externes en étaient la raison. C'est contredit : les 348 Mo de la fin de B1 ont été mesurés avec ces deux écrans toujours branchés. Il existe donc deux régimes, autour de 350 et de 550 Mo, et je ne sais pas ce qui fait passer de l'un à l'autre.
 
-Les 680 à 830 Mio relevés pendant M0 venaient de l'auto-test lui-même (captures, plein écran, sessions recréées). Il mesure encore 560 à 740 Mio pendant son déroulement ; ce n'est pas l'usage normal.
+Essais de M1 sur la mémoire, écran intégré seul : ombres de l'éditeur à 1024 au lieu de 2048, de 395 à 337 Mo (reproductible, retenu). Les essais sur le MSAA et l'échelle de rendu ne sont pas concluants : je n'ai pas vérifié que ces réglages étaient appliqués, et deux résultats se contredisent. Environ 195 Mo de mémoire graphique restent d'origine non identifiée.
 
 ## Non exécuté
 
@@ -116,10 +135,18 @@ Les 680 à 830 Mio relevés pendant M0 venaient de l'auto-test lui-même (captur
 - **Aspect du viewport à côté des panneaux** : les images des fenêtres ne contiennent pas le rendu Metal ; il est vérifié à part.
 - **Play/Stop** : n'existe pas encore (M3).
 - **Windows** : aucune exécution locale ; seule la CI compile et teste le socle Rust.
-- **CI de ce jalon** : rien de M1 n'a encore tourné en CI.
+- **CI de M2** : rien de M2 n'a encore tourné en CI, ni le correctif de l'échec de M1.
+- **Glisser-déposer** dans le navigateur (changer de parent) et depuis le Finder vers Assets : le code existe, seules les commandes qu'il déclenche sont testées.
+- **Renommage en ligne** dans le navigateur, sélecteur de couleur, popover Add Component, menus contextuels : écrits, jamais manipulés.
+- **Poignées de rotation et d'échelle** : la géométrie est testée et elles partagent le code du déplacement, mais seul le déplacement a été glissé de bout en bout.
+- **Mémoire de M2 avec l'écran intégré seul.**
+- **Clic réel sur une ligne du navigateur.** Les lignes sont aussi des sources de glisser-déposer ; je n'ai pas vérifié qu'un simple clic sélectionne toujours.
+- **Image qui suit un edit.** Le monde est recréé : je n'ai pas regardé si un modèle GLB disparaît une image le temps d'être rechargé, ni si les poignées sautent.
+- **Mémoire de l'historique** après de nombreux edits sur une grande scène : bornée par calcul (128 Mo estimés), pas mesurée.
 
 ### À vérifier à la main
 
+0. Lancer `scripts/measure-memory.sh` à plusieurs moments de la journée et noter ce qui diffère quand la mesure passe de 350 à 550 Mo.
 1. `open "dist/D2O Studio.app"` : Welcome apparaît avec l'icône. Créer un projet avec New Project…, puis le rouvrir depuis les récents par double-clic.
 2. Regarder la barre d'outils : trois boutons aux icônes lisibles. Cliquer chacun, puis chaque élément des menus File et View.
 3. ⌘K, taper quelques lettres, flèches haut et bas, Entrée, Échap.
@@ -128,26 +155,44 @@ Les 680 à 830 Mio relevés pendant M0 venaient de l'auto-test lui-même (captur
 6. Glisser dans le viewport, clic droit glissé, molette, pincement. Regarder s'il y a du déchirement pendant l'orbite, le resize et en plein écran.
 7. VoiceOver sur le navigateur et l'inspecteur ; Full Keyboard Access avec Tab.
 8. Apparence claire et sombre depuis Settings.
-9. Déplacer la fenêtre sur un autre écran, si disponible.
+9. Déplacer la fenêtre sur un autre écran.
+10. Édition : glisser un objet sur un autre dans le navigateur, renommer avec Rename, changer une couleur, Add Component, menu contextuel.
+11. Outils : W, E, R puis glisser chaque poignée ; Échap pendant un glisser ; F pour cadrer ; cliquer un objet, puis le vide.
+12. Déposer un `.glb` du Finder sur l'onglet Assets, puis double-cliquer dessus.
+13. Play (⌘R), Pause, Resume, Stop (⌘.) ; ajouter Health à un objet, le décocher, le recocher ; regarder la valeur « Current » pendant Play.
+14. File > Export Game…, puis double-cliquer sur l'application exportée : elle n'a été lancée que par son binaire, jamais par le Finder.
+15. Laisser le Mac au repos pendant une passe complète de l'auto-test (106 contrôles).
 
 ## Anomalies et limites connues
 
-- **Mémoire au-dessus du budget** : 343 à 349 Mo pour 300 Mo. Voir les mesures.
-- **Première image de 120 à 135 ms** à l'ouverture d'un projet, sur le thread principal (création de la surface et des pipelines). Quelques images de 30 à 65 ms environ deux secondes après, quand le modèle GLB arrive.
-- **L'auto-test exige que Studio reste l'application active.** Si une autre application prend le focus, la palette et la capture échouent ; le test le signale par son premier contrôle du shell.
-- **Navigateur et inspecteur en lecture seule.** Ils affichent le document de scène du moteur. Renommer, déplacer, modifier une valeur arrivent avec le protocole de commandes (M2).
-- **Menus Object, Scene et Run absents**, bouton Play et Export absents : aucune commande réelle à y mettre avant M2 et M3.
-- **Panneau du bas** : Diagnostics seulement. Assets et Console arrivent avec l'import (M2) et la capture des logs.
-- **Palette** : catégories Actions et Objects. Assets arrive avec l'import.
-- **Composants du design system non écrits** : NumericField, Vector3Field éditable, AssetPicker, AssetThumbnail. Ils arrivent avec l'édition, quand ils auront une action.
-- **Textes non localisables** : les titres des commandes, des menus et des panneaux sont des chaînes en dur, en anglais. Le document demande des chaînes localisables.
-- **Templates** : Empty 3D seulement. Third Person et Project Island arrivent avec le gameplay.
+- **Mémoire au-dessus du budget**, et mesure de M2 à refaire sans écran externe. Voir les mesures.
+- **Un edit sur 1000 objets coûte 60 à 80 ms** : reconstruction complète du monde et relecture complète de la scène.
+- **L'auto-test exige que Studio reste l'application active.** Sinon la palette et la capture échouent : c'est ce qui a fait échouer un contrôle de palette sur une passe à 1000 cubes.
+- **Le viewport d'édition ne simule plus rien** (ADR 0005) : un corps dynamique reste où le document le place. La simulation tourne en mode Play.
+- **Picking par boîte englobante**, pas par triangle : un clic près d'une sphère, dans sa boîte, la sélectionne. Les caméras, lumières et objets vides ne se sélectionnent que dans le navigateur.
+- **Gizmos** : poignées par axe seulement. Pas de plan, pas d'échelle uniforme, pas d'aimantation, pas de vue orthographique, pas de mode vol.
+- **Changer de parent garde la place dans le monde**, sauf sous un parent à échelle non uniforme et tourné, où le cisaillement est perdu.
+- **Historique** : 200 étapes au plus, chacune gardant une copie de la scène, dans un budget estimé de 128 Mo. Une scène de 1000 objets garde donc une quarantaine d'étapes.
+- **Champs numériques** : saisie au clavier seulement, pas de glisser pour ajuster, pas de reset par propriété (le reset est par composant).
+- **Assets** : seuls les modèles `.glb` s'importent et servent. Images et sons sont listés s'ils sont dans le dossier, rien ne les utilise. Pas de miniatures, pas d'identifiant d'asset : une scène désigne un modèle par son chemin, donc renommer le fichier casse la référence.
+- **Matériaux** : une couleur par objet. Pas de textures ni de matériau partagé.
+- **Console** : absente. Le panneau du bas a Assets et Diagnostics.
+- **Pas de sauvegarde automatique de récupération** ni de restauration après crash.
+- **Play sur une grande scène** : non mesuré. Les contrôles de Play ne tournent que sur l'exemple.
+- **Health** : la documentation du comportement est dans `docs/behaviors/health.md`. Les versions de composants sont déclarées, aucun code de migration n'existe encore.
+- **Play** : aucune entrée de jeu (clavier, souris) n'est transmise au jeu ; c'est l'objet de B2. Le jeu se regarde, il ne se joue pas encore.
+- **Health** est le seul comportement. Ses événements et actions sont déclarés dans le registre mais ne se relient pas encore dans Studio (B3) : rien dans un jeu ne peut encore lui infliger de dégâts. Le système de dégâts est testé au niveau du moteur.
+- **Un seul exemplaire d'un comportement par objet.**
+- **Export** : signature ad hoc, valable sur ce Mac seulement. Pas de Developer ID, pas de notarisation, pas d'icône ni de réglages de fenêtre pour le jeu.
+- **Taille** : Studio pèse 134 Mio et un jeu exporté 53 Mio, au-dessus des cibles.
+- **Capture noire quand la fenêtre est masquée.** Si Studio passe en arrière-plan pendant l'auto-test, macOS ne présente plus d'image et les captures du viewport sont noires. Vérifié sur sept captures : toutes les noires ont été prises fenêtre masquée et Studio inactif, toutes les bonnes fenêtre visible. Ce n'est pas une régression du rendu, mais l'auto-test ne se valide que sur un Mac laissé au repos.
+- **Textes non localisables** : chaînes en dur, en anglais.
+- **Templates** : seul Empty 3D est disponible. First Person, Third Person et Top Down sont déclarés « Coming Soon » tant qu'ils n'existent pas, comme Platformer et Isometric. Pas encore d'aperçu : la fenêtre en grille reste à faire, la feuille actuelle liste les templates disponibles.
+- **Pas de fichier LICENSE à la racine du dépôt**, alors que `Cargo.toml` déclare MIT. Chaque template embarque sa licence.
 - **Une fenêtre entièrement masquée n'est pas dessinée**, et une capture demandée à ce moment-là est noire.
-- **La physique tourne dans le viewport d'édition** jusqu'à Play/Stop (ADR 0004).
-- L'ancien éditeur egui est gelé et sera supprimé à la fin de M2.
-- La VM de scripts n'est reliée à aucun objet avant M3. Elle n'est pas un bac à sable de sécurité.
+- La VM de scripts n'est reliée à aucun objet. Elle n'est pas un bac à sable de sécurité.
 - Les modèles manquants n'ont pas encore de placeholder magenta.
 
 ## Prochaine tâche
 
-Vérifications manuelles de M1, puis M2 : protocole de commandes entre Studio et le moteur, pour rendre le navigateur et l'inspecteur éditables.
+B2 : entrées de jeu, Character Motor, Player Input, caméras, et les templates First Person, Third Person et Top Down. À démarrer après validation de B1.

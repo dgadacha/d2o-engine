@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "third-person",
+  "name": "Third Person",
+  "description": "A character followed by an orbit camera.",
+  "category": "Gameplay",
+  "version": "1.0.0",
+  "availability": "comingSoon",
+  "order": 2,
+  "symbol": "figure.walk"
+}

@@ -9,10 +9,12 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 use engine_core::components::{
-    BodyKind, CameraData, ColliderData, ColliderShape, DirectionalLightData, MeshRendererData,
-    MeshSource, PrimitiveShape, RigidBodyData, TransformData,
+    BodyKind, CameraData, ColliderData, ColliderShape, DirectionalLightData, HealthData,
+    MeshRendererData, MeshSource, PrimitiveShape, RigidBodyData, TransformData,
 };
 use engine_core::scene::describe;
+
+use crate::behaviors::Health;
 use engine_core::{ProjectFile, SceneFile, Uuid, io};
 
 /// Stable id of a scene object, the same as in the scene file.
@@ -50,26 +52,42 @@ pub enum SceneState {
     Failed(String),
 }
 
-/// The scene as it is stored on disk, kept next to the entities made from it.
-///
-/// It keeps what the ECS does not: unknown components, file order, the scene
-/// id. `revision` grows every time the document changes, so that a host can
-/// tell whether what it shows is stale.
+/// The scene as it was loaded from disk, kept next to the entities made
+/// from it. It holds what the ECS does not: unknown components, file order,
+/// the scene id. The editor takes it over to edit and save the scene.
 #[derive(Resource, Debug, Clone, PartialEq)]
 pub struct SceneDocument {
     pub project: ProjectFile,
     pub scene: SceneFile,
-    pub revision: u64,
 }
 
-/// Loads the main scene of the project at startup.
+/// Loads a scene at startup: the main scene of the project, read from disk,
+/// or a scene given in memory.
 pub struct ScenePlugin {
     pub project_root: PathBuf,
+    /// A scene to use instead of the one on disk. The editor gives the scene
+    /// being edited, saved or not, to the world it creates for Play.
+    pub scene: Option<SceneDocument>,
 }
+
+impl ScenePlugin {
+    /// Loads the main scene named by `project.json`.
+    pub fn from_disk(project_root: PathBuf) -> Self {
+        Self {
+            project_root,
+            scene: None,
+        }
+    }
+}
+
+/// The scene handed to [`ScenePlugin`], taken by the loading system.
+#[derive(Resource)]
+struct PendingScene(Option<SceneDocument>);
 
 impl Plugin for ScenePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(ProjectRoot(self.project_root.clone()))
+            .insert_resource(PendingScene(self.scene.clone()))
             .init_resource::<ObjectIndex>()
             .add_observer(forget_removed_object)
             .add_systems(Startup, load_main_scene);
@@ -90,11 +108,22 @@ fn forget_removed_object(
 
 fn load_main_scene(world: &mut World) {
     let root = world.resource::<ProjectRoot>().0.clone();
-    let loaded = ProjectFile::load(&root).and_then(|project| {
-        io::load_scene(&project.main_scene_path(&root))
-            .map(|scene| (project, scene))
-            .map_err(|errors| describe(&errors))
-    });
+    let given = world
+        .remove_resource::<PendingScene>()
+        .and_then(|pending| pending.0);
+    let loaded = match given {
+        // Validated again: a scene must never reach the world unchecked.
+        Some(document) => document
+            .scene
+            .validate()
+            .map(|()| (document.project, document.scene))
+            .map_err(|errors| describe(&errors)),
+        None => ProjectFile::load(&root).and_then(|project| {
+            io::load_scene(&project.main_scene_path(&root))
+                .map(|scene| (project, scene))
+                .map_err(|errors| describe(&errors))
+        }),
+    };
     let state = match loaded {
         Ok((project, scene)) => {
             let entities = spawn_scene(world, &scene);
@@ -103,11 +132,7 @@ fn load_main_scene(world: &mut World) {
                 name: scene.name.clone(),
                 objects: entities.len(),
             };
-            world.insert_resource(SceneDocument {
-                project,
-                scene,
-                revision: 0,
-            });
+            world.insert_resource(SceneDocument { project, scene });
             state
         }
         Err(message) => {
@@ -207,6 +232,10 @@ pub fn spawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
                 entity.insert(ColliderDisabled);
             }
         }
+        // Behaviors: switched off, they are simply not there while the game runs.
+        if let Some(health) = object.enabled_component::<HealthData>() {
+            world.entity_mut(entity).insert(Health::new(&health));
+        }
         if let Some(body) = object.component::<RigidBodyData>() {
             let mut entity = world.entity_mut(entity);
             entity.insert((
@@ -226,7 +255,24 @@ pub fn spawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
     entities
 }
 
-fn to_transform(data: &TransformData) -> Transform {
+/// Replaces every scene object of the world by the objects of `scene`.
+/// Used by the editor after a change of the document.
+pub fn respawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
+    let existing: Vec<Entity> = world
+        .query_filtered::<Entity, With<ObjectId>>()
+        .iter(world)
+        .collect();
+    for entity in existing {
+        // A parent takes its children with it: some are already gone.
+        if let Ok(entity) = world.get_entity_mut(entity) {
+            entity.despawn();
+        }
+    }
+    spawn_scene(world, scene)
+}
+
+/// Local transform of an object as Bevy sees it.
+pub fn to_transform(data: &TransformData) -> Transform {
     Transform {
         translation: Vec3::from_array(data.position),
         rotation: Quat::from_array(data.rotation).normalize(),
@@ -418,5 +464,28 @@ mod tests {
         assert_eq!(frozen.translation, Vec3::new(0.0, 3.0, 0.0));
         assert!(world.get::<RigidBodyDisabled>(frozen_entity).is_some());
         assert!(world.get::<ColliderDisabled>(frozen_entity).is_some());
+    }
+
+    #[test]
+    fn respawn_replaces_the_objects_without_leaving_any_behind() {
+        let mut app = app_with_scene();
+        app.update();
+        let count = |world: &mut World| world.query::<&ObjectId>().iter(world).count();
+        let before = count(app.world_mut());
+
+        let mut scene = SceneFile::from_json(SCENE).unwrap();
+        scene.objects.retain(|object| object.id != id(2));
+        for _ in 0..20 {
+            respawn_scene(app.world_mut(), &scene);
+        }
+        assert_eq!(count(app.world_mut()), before - 1);
+        let index = app.world().resource::<ObjectIndex>();
+        assert_eq!(index.len(), before - 1);
+        assert_eq!(index.get(id(2)), None);
+        let ground = index.get(id(1)).unwrap();
+        assert!(
+            app.world().get::<ObjectId>(ground).is_some(),
+            "the index points at live entities"
+        );
     }
 }

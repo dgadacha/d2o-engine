@@ -43,6 +43,17 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp "$BINARY" "$APP/Contents/MacOS/D2OStudio"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+# The game runtime, copied into every exported game. Only the release
+# runtime is shipped: a debug one would be several hundred megabytes.
+if [ "$CONFIG" = release ]; then
+  (cd "$ROOT" && cargo build --locked --release -p player)
+fi
+if [ -x "$ROOT/target/release/player" ]; then
+  mkdir -p "$APP/Contents/Resources/Runtime"
+  cp "$ROOT/target/release/player" "$APP/Contents/Resources/Runtime/player"
+else
+  echo "note: no release runtime built; this Studio cannot export games (run: $0 release)"
+fi
 # Project templates ship inside the application.
 mkdir -p "$APP/Contents/Resources"
 # Application icon: every size macOS asks for, from the 1024 px source.

@@ -9,9 +9,14 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::ptr::NonNull;
 
-use engine_editor_api::{EditorSession, PointerButton, ViewportInput, ViewportSize};
+use engine_editor_api::{
+    EditorSession, PlayState, PointerButton, SceneCommand, Space, Tool, Uuid, ViewportInput,
+    ViewportSize, catalog,
+};
+use serde::Deserialize;
+use serde_json::json;
 
-pub const D2O_ABI_VERSION: u32 = 2;
+pub const D2O_ABI_VERSION: u32 = 4;
 
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,7 +40,6 @@ pub struct D2OSession {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct D2OStats {
     pub ticks: u64,
-    pub fixed_ticks: u64,
     pub objects: u32,
     pub tick_ms_p50: f32,
     pub tick_ms_p95: f32,
@@ -45,7 +49,34 @@ pub struct D2OStats {
     pub viewport_height_px: u32,
     /// Explicit padding, always 0.
     pub reserved: u32,
+}
+
+/// Read after every tick: counters and flags that tell the host what to refresh.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct D2OEditorState {
     pub scene_revision: u64,
+    pub selection_revision: u64,
+    pub modified: u32,
+    pub can_undo: u32,
+    pub can_redo: u32,
+    pub tool: u32,
+    pub space: u32,
+    pub dragging: u32,
+    pub grid: u32,
+    /// Handle under the pointer: 0 none, 1 X, 2 Y, 3 Z.
+    pub hovered_axis: u32,
+    /// 0 stopped, 1 playing, 2 paused.
+    pub play: u32,
+    /// Explicit padding, always 0.
+    pub reserved: u32,
+}
+
+/// `{"label": "Rename", "commands": [...]}`
+#[derive(Deserialize)]
+struct ExecuteRequest {
+    label: String,
+    commands: Vec<SceneCommand>,
 }
 
 #[repr(C)]
@@ -376,7 +407,6 @@ pub unsafe extern "C" fn d2o_session_stats(
             // SAFETY: checked non-null and writable per contract.
             out_stats.write(D2OStats {
                 ticks: stats.ticks,
-                fixed_ticks: stats.fixed_ticks,
                 objects: stats.objects,
                 tick_ms_p50: stats.tick_ms_p50,
                 tick_ms_p95: stats.tick_ms_p95,
@@ -385,7 +415,6 @@ pub unsafe extern "C" fn d2o_session_stats(
                 viewport_width_px: stats.viewport_width_px,
                 viewport_height_px: stats.viewport_height_px,
                 reserved: 0,
-                scene_revision: stats.scene_revision,
             });
             Ok(())
         })
@@ -413,6 +442,334 @@ pub unsafe extern "C" fn d2o_scene_snapshot_json(
             out_json.write(text.into_raw());
             Ok(())
         })
+    }
+}
+
+/// Hands a string to the caller, who frees it with `d2o_string_free`.
+///
+/// # Safety
+/// `out` is non-null and writable.
+unsafe fn give_string(out: *mut *mut c_char, text: String) -> Result<(), String> {
+    let text = CString::new(text).map_err(|_| "the text contains a NUL character")?;
+    // SAFETY: per contract.
+    unsafe { out.write(text.into_raw()) };
+    Ok(())
+}
+
+/// # Safety
+/// `session` as in [`with_session`]; `out_state` is null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_editor_state(
+    session: *mut D2OSession,
+    out_state: *mut D2OEditorState,
+) -> i32 {
+    if out_state.is_null() {
+        return fail(D2OStatus::NullArgument, "out_state is NULL");
+    }
+    // SAFETY: forwarded contract.
+    unsafe {
+        with_session(session, |session| {
+            let state = session.state();
+            // SAFETY: checked non-null and writable per contract.
+            out_state.write(D2OEditorState {
+                scene_revision: state.scene_revision,
+                selection_revision: state.selection_revision,
+                modified: u32::from(state.modified),
+                can_undo: u32::from(state.can_undo),
+                can_redo: u32::from(state.can_redo),
+                tool: state.tool as u32,
+                space: state.space as u32,
+                dragging: u32::from(state.dragging),
+                grid: u32::from(state.grid),
+                hovered_axis: state.hovered_axis.map_or(0, |axis| u32::from(axis) + 1),
+                play: match state.play {
+                    PlayState::Stopped => 0,
+                    PlayState::Playing => 1,
+                    PlayState::Paused => 2,
+                },
+                reserved: 0,
+            });
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// `session` as in [`with_session`]; `request_json` is null or a
+/// NUL-terminated string; `out_json` is null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_scene_execute(
+    session: *mut D2OSession,
+    request_json: *const c_char,
+    out_json: *mut *mut c_char,
+) -> i32 {
+    if out_json.is_null() {
+        return fail(D2OStatus::NullArgument, "out_json is NULL");
+    }
+    // SAFETY: checked non-null and writable per contract.
+    unsafe { out_json.write(std::ptr::null_mut()) };
+    // SAFETY: forwarded contract.
+    let text = match unsafe { read_str(request_json, "request_json") } {
+        Ok(text) => text,
+        Err(status) => return status,
+    };
+    let request: ExecuteRequest = match serde_json::from_str(text) {
+        Ok(request) => request,
+        Err(error) => {
+            return fail(
+                D2OStatus::InvalidArgument,
+                format!("the request is not understood: {error}"),
+            );
+        }
+    };
+    // SAFETY: forwarded contract.
+    unsafe {
+        with_session(session, |session| {
+            let outcome = session.execute(&request.label, &request.commands)?;
+            let result = json!({
+                "revision": session.state().scene_revision,
+                "created": outcome.created,
+                "deleted": outcome.deleted,
+            });
+            // SAFETY: checked non-null and writable per contract.
+            give_string(out_json, result.to_string())
+        })
+    }
+}
+
+/// Shared body of undo and redo.
+///
+/// # Safety
+/// As [`d2o_scene_undo`].
+unsafe fn step_history(
+    session: *mut D2OSession,
+    out_done: *mut u32,
+    step: impl FnOnce(&mut EditorSession) -> Option<String>,
+) -> i32 {
+    if out_done.is_null() {
+        return fail(D2OStatus::NullArgument, "out_done is NULL");
+    }
+    // SAFETY: forwarded contract.
+    unsafe {
+        with_session(session, |session| {
+            let done = step(session).is_some();
+            // SAFETY: checked non-null and writable per contract.
+            out_done.write(u32::from(done));
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// `session` as in [`with_session`]; `out_done` is null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_scene_undo(session: *mut D2OSession, out_done: *mut u32) -> i32 {
+    // SAFETY: forwarded contract.
+    unsafe { step_history(session, out_done, EditorSession::undo) }
+}
+
+/// # Safety
+/// `session` as in [`with_session`]; `out_done` is null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_scene_redo(session: *mut D2OSession, out_done: *mut u32) -> i32 {
+    // SAFETY: forwarded contract.
+    unsafe { step_history(session, out_done, EditorSession::redo) }
+}
+
+/// # Safety
+/// `session` as in [`with_session`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_scene_save(session: *mut D2OSession) -> i32 {
+    // SAFETY: forwarded contract.
+    unsafe { with_session(session, EditorSession::save) }
+}
+
+/// # Safety
+/// `session` as in [`with_session`]; `ids_json` is null or a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_selection_set(
+    session: *mut D2OSession,
+    ids_json: *const c_char,
+) -> i32 {
+    // SAFETY: forwarded contract.
+    let text = match unsafe { read_str(ids_json, "ids_json") } {
+        Ok(text) => text,
+        Err(status) => return status,
+    };
+    let ids: Vec<Uuid> = match serde_json::from_str(text) {
+        Ok(ids) => ids,
+        Err(error) => {
+            return fail(
+                D2OStatus::InvalidArgument,
+                format!("the selection is not a list of ids: {error}"),
+            );
+        }
+    };
+    // SAFETY: forwarded contract.
+    unsafe {
+        with_session(session, |session| {
+            session.set_selection(&ids);
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// `session` as in [`with_session`]; `out_json` is null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_selection_json(
+    session: *mut D2OSession,
+    out_json: *mut *mut c_char,
+) -> i32 {
+    if out_json.is_null() {
+        return fail(D2OStatus::NullArgument, "out_json is NULL");
+    }
+    // SAFETY: checked non-null and writable per contract.
+    unsafe { out_json.write(std::ptr::null_mut()) };
+    // SAFETY: forwarded contract.
+    unsafe {
+        with_session(session, |session| {
+            // SAFETY: checked non-null and writable per contract.
+            give_string(out_json, json!(session.selection()).to_string())
+        })
+    }
+}
+
+/// # Safety
+/// `session` as in [`with_session`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_editor_set_tool(session: *mut D2OSession, tool: u32) -> i32 {
+    let tool = match tool {
+        0 => Tool::Select,
+        1 => Tool::Move,
+        2 => Tool::Rotate,
+        3 => Tool::Scale,
+        other => return fail(D2OStatus::InvalidArgument, format!("unknown tool {other}")),
+    };
+    // SAFETY: forwarded contract.
+    unsafe {
+        with_session(session, |session| {
+            session.set_tool(tool);
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// `session` as in [`with_session`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_editor_set_space(session: *mut D2OSession, space: u32) -> i32 {
+    let space = match space {
+        0 => Space::World,
+        1 => Space::Local,
+        other => return fail(D2OStatus::InvalidArgument, format!("unknown space {other}")),
+    };
+    // SAFETY: forwarded contract.
+    unsafe {
+        with_session(session, |session| {
+            session.set_space(space);
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// `session` as in [`with_session`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_editor_set_grid(session: *mut D2OSession, visible: u32) -> i32 {
+    // SAFETY: forwarded contract.
+    unsafe {
+        with_session(session, |session| {
+            session.set_grid(visible != 0);
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// `session` as in [`with_session`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_editor_cancel(session: *mut D2OSession) -> i32 {
+    // SAFETY: forwarded contract.
+    unsafe {
+        with_session(session, |session| {
+            session.cancel_interaction();
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// `session` as in [`with_session`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_editor_focus_selection(session: *mut D2OSession) -> i32 {
+    // SAFETY: forwarded contract.
+    unsafe {
+        with_session(session, |session| {
+            session.focus_selection();
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// `session` as in [`with_session`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_play_start(session: *mut D2OSession) -> i32 {
+    // SAFETY: forwarded contract.
+    unsafe { with_session(session, EditorSession::play) }
+}
+
+/// # Safety
+/// `session` as in [`with_session`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_play_stop(session: *mut D2OSession) -> i32 {
+    // SAFETY: forwarded contract.
+    unsafe { with_session(session, EditorSession::stop) }
+}
+
+/// # Safety
+/// `session` as in [`with_session`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_play_set_paused(session: *mut D2OSession, paused: u32) -> i32 {
+    // SAFETY: forwarded contract.
+    unsafe { with_session(session, |session| session.set_paused(paused != 0)) }
+}
+
+/// # Safety
+/// `session` as in [`with_session`]; `out_json` is null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_play_values_json(
+    session: *mut D2OSession,
+    out_json: *mut *mut c_char,
+) -> i32 {
+    if out_json.is_null() {
+        return fail(D2OStatus::NullArgument, "out_json is NULL");
+    }
+    // SAFETY: checked non-null and writable per contract.
+    unsafe { out_json.write(std::ptr::null_mut()) };
+    // SAFETY: forwarded contract.
+    unsafe {
+        with_session(session, |session| {
+            // SAFETY: checked non-null and writable per contract.
+            give_string(out_json, session.live_values_json())
+        })
+    }
+}
+
+/// The catalog of built-in components. Needs no session and no thread.
+///
+/// # Safety
+/// `out_json` is null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_catalog_json(out_json: *mut *mut c_char) -> i32 {
+    if out_json.is_null() {
+        return fail(D2OStatus::NullArgument, "out_json is NULL");
+    }
+    // SAFETY: checked non-null and writable per contract.
+    match unsafe { give_string(out_json, catalog::to_json()) } {
+        Ok(()) => succeed(),
+        Err(message) => fail(D2OStatus::EngineError, message),
     }
 }
 
@@ -510,6 +867,23 @@ mod tests {
             "d2o_viewport_screenshot",
             "d2o_scene_snapshot_json",
             "d2o_string_free",
+            "d2o_editor_state",
+            "d2o_scene_execute",
+            "d2o_scene_undo",
+            "d2o_scene_redo",
+            "d2o_scene_save",
+            "d2o_selection_set",
+            "d2o_selection_json",
+            "d2o_editor_set_tool",
+            "d2o_editor_set_space",
+            "d2o_editor_set_grid",
+            "d2o_editor_cancel",
+            "d2o_editor_focus_selection",
+            "d2o_catalog_json",
+            "d2o_play_start",
+            "d2o_play_stop",
+            "d2o_play_set_paused",
+            "d2o_play_values_json",
         ] {
             assert!(
                 HEADER.contains(&format!("{name}(")),
@@ -520,7 +894,7 @@ mod tests {
         let exported = include_str!("lib.rs")
             .matches("extern \"C\" fn d2o_")
             .count();
-        assert_eq!(exported, 16, "update the header and this test together");
+        assert_eq!(exported, 33, "update the header and this test together");
     }
 
     #[test]
@@ -541,7 +915,8 @@ mod tests {
                 "{name} differs from the header"
             );
         }
-        assert_eq!(std::mem::size_of::<D2OStats>(), 56);
+        assert_eq!(std::mem::size_of::<D2OStats>(), 40);
+        assert_eq!(std::mem::size_of::<D2OEditorState>(), 56);
         assert_eq!(std::mem::size_of::<D2OCameraState>(), 24);
     }
 
@@ -589,6 +964,56 @@ mod tests {
             assert_eq!(status, D2OStatus::WrongThread as i32);
             assert!(session.is_null());
             assert_eq!(last_error(), "call the engine from the main thread");
+        }
+    }
+
+    #[test]
+    fn catalog_is_available_without_a_session() {
+        let mut text = std::ptr::null_mut();
+        // SAFETY: valid out pointer; the string is freed below.
+        unsafe {
+            assert_eq!(d2o_catalog_json(&mut text), D2OStatus::Ok as i32);
+            let json = CStr::from_ptr(text).to_str().unwrap().to_owned();
+            d2o_string_free(text);
+            assert!(json.contains("\"Transform\""), "{json}");
+            assert_eq!(
+                d2o_catalog_json(std::ptr::null_mut()),
+                D2OStatus::NullArgument as i32
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_requests_are_refused_before_the_session_is_used() {
+        let mut out = std::ptr::null_mut();
+        // SAFETY: null session is part of the tested contract; arguments are valid.
+        unsafe {
+            assert_eq!(
+                d2o_scene_execute(std::ptr::null_mut(), c"{ nope".as_ptr(), &mut out),
+                D2OStatus::InvalidArgument as i32
+            );
+            assert!(last_error().contains("not understood"), "{}", last_error());
+            assert!(out.is_null());
+            assert_eq!(
+                d2o_scene_execute(std::ptr::null_mut(), c"{}".as_ptr(), std::ptr::null_mut()),
+                D2OStatus::NullArgument as i32
+            );
+            assert_eq!(
+                d2o_selection_set(std::ptr::null_mut(), c"[\"not-an-id\"]".as_ptr()),
+                D2OStatus::InvalidArgument as i32
+            );
+            assert_eq!(
+                d2o_editor_set_tool(std::ptr::null_mut(), 9),
+                D2OStatus::InvalidArgument as i32
+            );
+            assert_eq!(
+                d2o_editor_set_space(std::ptr::null_mut(), 2),
+                D2OStatus::InvalidArgument as i32
+            );
+            assert_eq!(
+                d2o_scene_undo(std::ptr::null_mut(), std::ptr::null_mut()),
+                D2OStatus::NullArgument as i32
+            );
         }
     }
 }
