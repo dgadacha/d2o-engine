@@ -628,6 +628,132 @@
       }
     },
     {
+      "id": "9ddf6763-8a22-54bb-b387-8b0155eb20b6",
+      "name": "Tunnel Roof",
+      "parent": null,
+      "active": true,
+      "components": {
+        "Collider": {
+          "shape": {
+            "box": {
+              "size": [
+                1,
+                1,
+                1
+              ]
+            }
+          }
+        },
+        "MeshRenderer": {
+          "color": [
+            1,
+            0.4,
+            0.2,
+            1
+          ],
+          "mesh": {
+            "primitive": "cube"
+          }
+        },
+        "Transform": {
+          "position": [
+            -10,
+            1.55,
+            7
+          ],
+          "scale": [
+            3.4,
+            0.3,
+            4
+          ]
+        }
+      }
+    },
+    {
+      "id": "0c731db1-60b4-5c8e-b89c-8e7c6aa8cf40",
+      "name": "Tunnel Wall West",
+      "parent": null,
+      "active": true,
+      "components": {
+        "Collider": {
+          "shape": {
+            "box": {
+              "size": [
+                1,
+                1,
+                1
+              ]
+            }
+          }
+        },
+        "MeshRenderer": {
+          "color": [
+            1,
+            0.4,
+            0.2,
+            1
+          ],
+          "mesh": {
+            "primitive": "cube"
+          }
+        },
+        "Transform": {
+          "position": [
+            -11.6,
+            0.7,
+            7
+          ],
+          "scale": [
+            0.2,
+            1.4,
+            4
+          ]
+        }
+      }
+    },
+    {
+      "id": "b346aa14-3f19-5271-9c3f-79e6bfc01b3f",
+      "name": "Tunnel Wall East",
+      "parent": null,
+      "active": true,
+      "components": {
+        "Collider": {
+          "shape": {
+            "box": {
+              "size": [
+                1,
+                1,
+                1
+              ]
+            }
+          }
+        },
+        "MeshRenderer": {
+          "color": [
+            1,
+            0.4,
+            0.2,
+            1
+          ],
+          "mesh": {
+            "primitive": "cube"
+          }
+        },
+        "Transform": {
+          "position": [
+            -8.4,
+            0.7,
+            7
+          ],
+          "scale": [
+            0.2,
+            1.4,
+            4
+          ]
+        }
+      }
+    },
+    {
       "id": "5f2805d9-0e60-50b6-af58-38c63d379e74",
       "name": "Kill Zone",
       "parent": null,
@@ -662,20 +788,55 @@
       "parent": null,
       "active": true,
       "components": {
-        "CharacterMotor": {
-          "jumpSpeed": 4.429,
-          "speed": 4,
-          "sprintSpeed": 7
-        },
-        "Collider": {
-          "shape": {
-            "capsule": {
-              "height": 1.8,
-              "radius": 0.35
-            }
+        "FirstPersonController": {
+          "basedOn": "modern",
+          "camera": "b0dbee56-d651-5dd9-b87a-02e1a647058f",
+          "collision": {
+            "crouchHeight": 1.1,
+            "height": 1.8,
+            "radius": 0.3,
+            "slopeLimit": 0.7853982,
+            "stepHeight": 0.35
+          },
+          "jump": {
+            "autoBunnyHop": false,
+            "buffer": 0.1,
+            "coyoteTime": 0.08,
+            "enabled": true,
+            "gravity": 20.0,
+            "maxFallSpeed": 50.0,
+            "velocity": 5.5
+          },
+          "movement": {
+            "airAcceleration": 8.0,
+            "airSpeedLimit": 10.0,
+            "backwardMultiplier": 0.8,
+            "crouch": true,
+            "crouchSpeed": 2.0,
+            "groundAcceleration": 35.0,
+            "groundDeceleration": 45.0,
+            "model": "standard",
+            "sprint": true,
+            "sprintSpeed": 7.5,
+            "strafeMultiplier": 0.9,
+            "walkSpeed": 5.0
+          },
+          "pitchLimit": 1.4835298,
+          "preset": "modern",
+          "sensitivity": 1.0,
+          "view": {
+            "eyeHeight": 1.65,
+            "fovEffects": true,
+            "fovY": 1.134464,
+            "headBob": true,
+            "headBobAmplitude": 0.025,
+            "headBobFrequency": 2.0,
+            "landingDip": 0.05,
+            "sprintFovBoost": 0.13962634,
+            "tilt": true,
+            "tiltAngle": 0.02617994
           }
         },
-        "PlayerInput": {},
         "Transform": {
           "position": [
             0,
@@ -709,9 +870,9 @@
             0
           ],
           "scale": [
-            1.4,
+            1.2,
             1.8,
-            1.4
+            1.2
           ]
         }
       }
@@ -724,12 +885,8 @@
       "components": {
         "Camera": {
           "far": 500,
-          "fovY": 1.22173,
+          "fovY": 1.134464,
           "near": 0.1
-        },
-        "FirstPersonCamera": {
-          "eyeHeight": 1.65,
-          "target": "70e64f71-2c48-5555-b542-8bb12a7db64b"
         },
         "Transform": {
           "position": [

@@ -33,5 +33,5 @@ La hauteur d'un saut vaut `jumpSpeed² / (2 × gravity)` : 5 m/s donnent 1,27 m,
 - Placez l'objet à l'échelle 1 et mettez le maillage sur un objet enfant : une capsule sous une échelle non uniforme se comporte mal.
 - L'origine de l'objet est le centre de son collider, pas ses pieds.
 - La limite des marches n'est pas nette : entre la hauteur réglée et environ 10 cm de plus, le bas arrondi d'une capsule peut encore passer, surtout de biais.
-- Pas d'accroupissement, pas de double saut, pas de plateformes mobiles pour l'instant.
+- Pas d'accroupissement ici : il est dans le [First Person Controller](first-person-controller.md), qui tourne sur le même moteur. Pas de double saut, pas de plateformes mobiles pour l'instant.
 - Aucune action ni événement déclaré.

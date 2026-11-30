@@ -92,9 +92,11 @@ Shell (M1) :
 39. Play sans caméra active est refusé avec quoi faire ; 20 cycles Play/Stop sans erreur, mémoire stable ; fermer le projet pendant le jeu arrête le jeu ;
 40. **Export** : `Export Game` sauve la scène, construit une application ; déplacée ailleurs et lancée, elle charge la scène, simule, et porte Health avec la valeur réglée ;
 41. **First Person** : un projet créé depuis le template s'ouvre avec son joueur sélectionné ; en Play le jeu prend le clavier et demande le pointeur ;
-42. par de vrais événements envoyés au viewport : W avance à 4 m/s, Maj sprinte à 7 m/s, Espace saute d'environ un mètre et le joueur retombe ;
+42. par de vrais événements envoyés au viewport, sur le First Person Controller en preset Modern : W avance à 5 m/s, Maj sprinte à 7,5 m/s, C accroupit à 2 m/s et le relâcher relève, Espace saute de 0,74 m (0,76 attendu, lu toutes les 20 ms) et le joueur retombe ;
 43. un clic capture le pointeur et la souris tourne la vue (un quart de tour, puis W part dans la nouvelle direction) ; Échap rend le pointeur et relâche les touches ; Stop le rend aussi ;
-44. une vitesse changée dans l'inspecteur est la vitesse du jeu au Play suivant ; Play est refusé si la cible d'une caméra a été supprimée.
+44. choisir le preset Arena écrit ses valeurs et garde la caméra, un seul Undo rend les anciennes ; une valeur changée à la main passe le preset sur Custom ; cette vitesse est celle du jeu au Play suivant ; Play est refusé si la caméra du contrôleur a été supprimée.
+
+Dernière passe : 122 contrôles sur 122, build release, 2026-11-30 au soir.
 
 Images produites dans `artifacts/` et regardées : viewport (scène éclairée avec ombres), viewport avec grille, contour de sélection et poignées de déplacement, workspace en sombre et en clair, inspecteur éditable et onglet Assets, Welcome avec l'icône, feuille New Project, Settings, palette.
 
@@ -169,7 +171,7 @@ Essais de M1 sur la mémoire, écran intégré seul : ombres de l'éditeur à 10
 13. Play (⌘R), Pause, Resume, Stop (⌘.) ; ajouter Health à un objet, le décocher, le recocher ; regarder la valeur « Current » pendant Play.
 14. File > Export Game…, puis double-cliquer sur l'application exportée : elle n'a été lancée que par son binaire, jamais par le Finder.
 15. Laisser le Mac au repos pendant une passe complète de l'auto-test.
-16. **First Person** : créer un projet First Person, ⌘R, cliquer dans le viewport pour capturer la souris. Vérifier : le sens vertical de la souris (seul l'horizontal est testé), la fluidité à 120 Hz, ZQSD sur un clavier français, la rampe, la marche, le muret à sauter, la porte. Échap doit rendre le curseur.
+16. **First Person** : créer un projet First Person, ⌘R, cliquer dans le viewport pour capturer la souris. Vérifier : le sens vertical de la souris (seul l'horizontal est testé), la fluidité à 120 Hz, ZQSD sur un clavier français, la rampe, la marche, le muret à sauter, la porte, le tunnel bas à passer accroupi (C), puis les quatre autres presets depuis l'inspecteur. Échap doit rendre le curseur.
 17. Exporter ce projet et le lancer par double-clic : capture de la souris au clic, Échap, puis ⌘Q pour quitter.
 
 ## Anomalies et limites connues
@@ -190,9 +192,10 @@ Essais de M1 sur la mémoire, écran intégré seul : ombres de l'éditeur à 10
 - **Play sur une grande scène** : non mesuré. Les contrôles de Play ne tournent que sur l'exemple.
 - **Health** : la documentation du comportement est dans `docs/behaviors/health.md`. Les versions de composants sont déclarées, aucun code de migration n'existe encore.
 - **Entrées** : clavier et souris seulement. La table des touches n'est pas modifiable dans Studio. Pas de manette. Le chemin des entrées par l'ABI n'est couvert que par l'auto-test local, pas par la CI.
-- **Personnage** : pas d'accroupissement, pas de plateformes mobiles.
+- **Personnage** : pas de plateformes mobiles. L'accroupi existe dans le First Person Controller seulement.
+- **First Person Controller** (`docs/behaviors/first-person-controller.md`) : cinq presets et Custom. Testé dans le moteur par 27 tests (vitesses de chaque preset, sauts, coyote time, buffer, bunny hop, élan d'Arena, accroupi sous un plafond bas, Kill Zone, marches, pentes, 30 à 144 images par seconde, effets caméra). Dans Studio, l'auto-test ne joue que le preset Modern. Les effets caméra (balancement, inclinaison, creux d'atterrissage, FOV en sprint) et la sensation des cinq presets n'ont jamais été regardés en jouant. L'inspecteur a été regardé sur une capture : menu Preset, Camera, section Movement ouverte, quatre sections repliées ; les libellés longs y sont tronqués (« Backward Mult… ») et le nom entier n'apparaît qu'en infobulle. Stamina, slide, dégâts de chute et prefabs n'existent pas. L'aperçu du template First Person date d'avant le tunnel bas.
 - **Saccade du personnage, corrigée.** Deux passes d'auto-test avaient lu des vitesses anormales (3,10 m/s en sprint, 0,81 m/s en marche). Cause trouvée : au sol, le moteur poussait légèrement vers le bas à chaque pas, et le contrôleur physique perdait alors un pas entier de déplacement, deux à quatre fois en cinq secondes. La poussée est supprimée ; un test vérifie cinq secondes de marche sans aucun pas perdu, à quatre cadences d'affichage. Le saut lu à 0,76 m dans une passe debug n'est pas expliqué par ce défaut et n'a pas été reproduit.
-- **Comportements** : Health, Character Motor, Player Input, First Person Camera, Kill Zone, Checkpoint. Fiches dans `docs/behaviors/`.
+- **Comportements** : Health, First Person Controller, Character Motor, Player Input, First Person Camera, Kill Zone, Checkpoint. Fiches dans `docs/behaviors/`.
 - **Kill Zone et Checkpoint** sont testés dans le moteur (réapparition au départ, au checkpoint, mode Kill avec Health, zone désactivée). Ils ne sont pas joués dans Studio par l'auto-test : l'arène de First Person est fermée, on n'y tombe pas.
 - **Health** est isolé. Ses événements et actions sont déclarés dans le registre mais ne se relient pas encore dans Studio (B3) : rien dans un jeu ne peut encore lui infliger de dégâts. Le système de dégâts est testé au niveau du moteur.
 - **Un seul exemplaire d'un comportement par objet.**
@@ -208,4 +211,4 @@ Essais de M1 sur la mémoire, écran intégré seul : ombres de l'éditeur à 10
 
 ## Prochaine tâche
 
-Validation du template First Person par l'utilisateur, puis B2b : Third Person, Top Down, Kill Zone et Checkpoint, fenêtre New Project en grille.
+Essai des cinq presets du First Person Controller par l'utilisateur, puis B2b : Third Person et Top Down.

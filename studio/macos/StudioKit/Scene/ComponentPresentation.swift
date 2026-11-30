@@ -32,6 +32,7 @@ public enum ComponentPresentation {
         case "RigidBody": "scalemass"
         case "Health": "heart"
         case "CharacterMotor": "figure.walk"
+        case "FirstPersonController": "figure.run"
         case "PlayerInput": "keyboard"
         case "FirstPersonCamera": "eye"
         case "KillZone": "xmark.octagon"

@@ -1332,7 +1332,8 @@ final class SelfTest {
         }
         guard await waitUntil(5, { model.viewport?.isAttached == true && model.projectName == "FP Test" }),
             let view = model.viewport, let window = view.window,
-            let player = model.snapshot?.scene.objects.first(where: { $0.components["PlayerInput"] != nil })
+            let player = model.snapshot?.scene.objects.first(where: { $0.components["FirstPersonController"] != nil }),
+            let camera = model.snapshot?.scene.objects.first(where: { $0.components["Camera"] != nil })
         else {
             check("a First Person project is created", false, controller.lastReportedError ?? "")
             return
@@ -1342,8 +1343,12 @@ final class SelfTest {
         await pause(0.5)
         check(
             "a First Person project opens with its player selected",
-            model.selection == [player.id] && player.components["CharacterMotor"] != nil,
+            model.selection == [player.id]
+                && player.components["FirstPersonController"]?.value(at: ["preset"])?.string == "modern",
             "\(model.snapshot?.scene.objects.count ?? 0) objects, selected “\(model.primaryObject?.name ?? "none")”")
+
+        // The inspector of the controller, to look at: preset menu and sections.
+        savePicture(of: window, named: "studio-first-person-inspector.png")
 
         func place() -> SIMD3<Double> {
             SIMD3(
@@ -1351,7 +1356,13 @@ final class SelfTest {
                 liveNumber(player.id, "Transform", ["position", "1"]) ?? .nan,
                 liveNumber(player.id, "Transform", ["position", "2"]) ?? .nan)
         }
-        func speed() -> Double { liveNumber(player.id, "CharacterMotor", ["speed"]) ?? -1 }
+        func speed() -> Double { liveNumber(player.id, "FirstPersonController", ["speed"]) ?? -1 }
+        func live(_ key: String) -> Bool? {
+            model.live.values[player.id]?["FirstPersonController"]?.value(at: [key])?.bool
+        }
+        func setting(_ path: [String]) -> JSONValue? {
+            model.snapshot?.object(player.id)?.components["FirstPersonController"]?.value(at: path)
+        }
         func settle(_ seconds: Double) async {
             await pause(seconds)
             if let session = model.session { model.live.read(from: session) }
@@ -1370,7 +1381,7 @@ final class SelfTest {
             "wants pointer: \(model.edit.wantsPointer)")
         check(
             "the player stands on the floor",
-            abs(start.y - 0.92) < 0.05 && model.live.values[player.id]?["CharacterMotor"]?.value(at: ["grounded"])?.bool == true,
+            abs(start.y - 0.92) < 0.05 && live("grounded") == true,
             String(format: "y %.3f", start.y))
 
         // The game releases every key when its window loses the keyboard:
@@ -1380,29 +1391,41 @@ final class SelfTest {
         window.makeFirstResponder(view)
         _ = await waitUntil(2) { NSApp.isActive && window.isKeyWindow }
 
-        // W: forward, toward the doorway (-Z), at the walking speed of the template.
+        // W: forward, toward the doorway (-Z), at the walking speed of the Modern preset.
         gameKey(13, down: true, in: window)
-        await settle(1.0)
+        await settle(0.8)
         let walking = speed()
         let walked = place()
         check(
-            "W walks forward at 4 m/s", abs(walking - 4) < 0.2 && walked.z < start.z - 2.5 && abs(walked.x - start.x) < 0.1,
+            "W walks forward at 5 m/s", abs(walking - 5) < 0.2 && walked.z < start.z - 2.5 && abs(walked.x - start.x) < 0.1,
             String(format: "%.2f m/s, z %.2f -> %.2f; ", walking, start.z, walked.z) + windowState(window))
 
         // Shift arrives as a modifier change, not as a key.
         modifierKey(56, flags: .shift, in: window)
-        await settle(0.6)
+        await settle(0.5)
         let sprinting = speed()
         modifierKey(56, flags: [], in: window)
-        await settle(0.5)
+        await settle(0.4)
         check(
-            "Shift sprints at 7 m/s and releasing it walks again", abs(sprinting - 7) < 0.3 && abs(speed() - 4) < 0.3,
+            "Shift sprints at 7.5 m/s and releasing it walks again", abs(sprinting - 7.5) < 0.3 && abs(speed() - 5) < 0.3,
             String(format: "%.2f m/s then %.2f m/s", sprinting, speed()))
+
+        // C: lower and slower, and back up when it is released.
+        gameKey(8, down: true, in: window)
+        await settle(0.5)
+        let crouching = speed()
+        let crouched = live("crouched")
+        gameKey(8, down: false, in: window)
+        await settle(0.4)
+        check(
+            "C crouches at 2 m/s and releasing it stands up again",
+            abs(crouching - 2) < 0.2 && crouched == true && live("crouched") == false && abs(speed() - 5) < 0.3,
+            String(format: "%.2f m/s crouched: %@, then %.2f m/s", crouching, "\(crouched ?? false)", speed()))
         gameKey(13, down: false, in: window)
         await settle(0.5)
         check("releasing W stops the player", speed() < 0.05, String(format: "%.2f m/s", speed()))
 
-        // Space: a jump of about one meter.
+        // Space: the jump of the Modern preset, 5.5² / (2 × 20) = 0.76 m.
         let ground = place().y
         gameKey(49, down: true, in: window)
         var top = ground
@@ -1414,8 +1437,8 @@ final class SelfTest {
         gameKey(49, down: false, in: window)
         await settle(0.6)
         check(
-            "Space jumps about one meter and the player lands",
-            top - ground > 0.8 && top - ground < 1.15 && abs(place().y - ground) < 0.05,
+            "Space jumps 0.76 m and the player lands",
+            top - ground > 0.66 && top - ground < 0.8 && abs(place().y - ground) < 0.05,
             String(format: "rose %.2f m", top - ground))
 
         // A click takes the pointer; the mouse then turns the view.
@@ -1451,13 +1474,30 @@ final class SelfTest {
             String(format: "captured: %@, %.2f m/s", "\(view.isPointerCaptured)", speed()))
         gameKey(13, down: false, in: window)
 
-        // Stop, change the speed in the inspector, play again.
+        // Stop. A preset is one step of history; a value changed by hand makes it Custom.
         commands.perform("run.stop")
         _ = await waitUntil(3) { model.edit.play == .stopped }
         check("Stop leaves the pointer free", !view.isPointerCaptured)
         model.select(ordered: [player.id])
-        model.setProperty(component: "CharacterMotor", path: ["speed"], value: .number(2), label: "Change Speed")
+        model.setProperty(component: "FirstPersonController", path: ["preset"], value: .string("arena"), label: "Change Preset")
         await pause(0.2)
+        let arena = setting(["movement", "walkSpeed"])?.number
+        let keptCamera = setting(["camera"])?.string == camera.id.uuidString.lowercased()
+        commands.perform("edit.undo")
+        await pause(0.2)
+        check(
+            "choosing a preset writes its values, keeps the camera, and one Undo brings the old ones back",
+            arena == 8 && keptCamera && setting(["movement", "walkSpeed"])?.number == 5
+                && setting(["preset"])?.string == "modern",
+            "Arena walk speed \(arena ?? -1), camera kept: \(keptCamera), after Undo \(setting(["movement", "walkSpeed"])?.number ?? -1)")
+        model.setProperty(
+            component: "FirstPersonController", path: ["movement", "walkSpeed"], value: .number(2), label: "Change Walk Speed")
+        await pause(0.2)
+        check(
+            "a value changed by hand turns the preset into Custom and keeps the others",
+            setting(["preset"])?.string == "custom" && setting(["basedOn"])?.string == "modern"
+                && setting(["movement", "sprintSpeed"])?.number == 7.5,
+            "preset: \(setting(["preset"])?.string ?? "none")")
         commands.perform("run.play")
         _ = await waitUntil(3) { model.edit.play == .playing }
         await settle(0.6)
@@ -1469,8 +1509,14 @@ final class SelfTest {
         commands.perform("run.stop")
         _ = await waitUntil(3) { model.edit.play == .stopped }
 
-        // A camera whose target is gone: Play says so instead of doing nothing.
-        model.perform("Delete", [.deleteObjects([player.id])])
+        // A controller whose camera is gone: Play says so instead of doing nothing.
+        // The scene keeps its own camera, so that this is the only thing wrong.
+        if let crate = model.snapshot?.scene.objects.first(where: { $0.name == "Crate" }) {
+            model.setProperty(
+                component: "FirstPersonController", path: ["camera"], value: .string(crate.id.uuidString.lowercased()),
+                label: "Change Camera")
+            model.perform("Delete", [.deleteObjects([crate.id])])
+        }
         await pause(0.2)
         commands.perform("run.play")
         await pause(0.3)
@@ -1478,6 +1524,7 @@ final class SelfTest {
             "Play is refused when a behavior points at a deleted object",
             model.edit.play == .stopped && (controller.lastReportedError ?? "").contains("was deleted"),
             controller.lastReportedError ?? "")
+        commands.perform("edit.undo")
         commands.perform("edit.undo")
         await pause(0.2)
         check("the keyboard is back with the editor after Stop", commands.isEnabled("object.new.cube"))

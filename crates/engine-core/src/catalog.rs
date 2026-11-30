@@ -9,13 +9,13 @@ use serde_json::{Value, json};
 
 use crate::components::{
     BodyKind, CameraData, CharacterMotorData, CheckpointData, ColliderData, ColliderShape,
-    ComponentData, DirectionalLightData, ENABLED_KEY, FirstPersonCameraData, HealthData,
-    KillZoneData, MeshRendererData, MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData,
-    TransformData, to_value,
+    ComponentData, DirectionalLightData, ENABLED_KEY, FirstPersonCameraData,
+    FirstPersonControllerData, HealthData, KillZoneData, MeshRendererData, MeshSource,
+    PlayerInputData, PrimitiveShape, RigidBodyData, TransformData, to_value,
 };
 
 /// Bumped when the shape of the catalog changes.
-pub const CATALOG_VERSION: u32 = 4;
+pub const CATALOG_VERSION: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,6 +48,69 @@ pub struct ComponentInfo {
     pub events: Vec<SignalInfo>,
     /// What can be asked of the behavior while the game runs.
     pub actions: Vec<SignalInfo>,
+    /// Values computed from properties, shown read-only next to them.
+    pub readouts: Vec<ReadoutInfo>,
+    /// Named sets of values the component can be switched to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub presets: Option<PresetInfo>,
+}
+
+/// A value computed from properties of the component, read-only.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ReadoutInfo {
+    pub label: &'static str,
+    pub unit: &'static str,
+    pub section: &'static str,
+    /// `jumpHeight` is a² / 2b and `jumpDuration` is 2a / b, for the inputs a and b.
+    pub formula: &'static str,
+    /// Where the inputs of the formula live inside the component data.
+    pub inputs: Vec<Vec<&'static str>>,
+    pub help: &'static str,
+}
+
+/// Named sets of values of a component. Choosing one writes its values;
+/// changing one of these values by hand turns the choice into `custom`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresetInfo {
+    /// Property that holds the name of the preset.
+    pub field: &'static str,
+    /// Property that remembers the last named preset, for Reset to Preset.
+    pub base_field: &'static str,
+    /// Value of `field` once a value was changed by hand.
+    pub custom: &'static str,
+    /// Top-level properties a preset sets. The others are left alone.
+    pub owned: Vec<&'static str>,
+    /// `[{"value", "label", "data"}]`, `data` holding the owned properties.
+    pub values: Value,
+}
+
+impl PresetInfo {
+    /// Keeps the data consistent after `path` was set: choosing a named
+    /// preset writes its values, and changing an owned value by hand makes
+    /// the preset `custom`. `changed` tells whether the edit changed the data.
+    pub fn after_edit(&self, data: &mut Value, path: &[String], changed: bool) {
+        let Some(first) = path.first().map(String::as_str) else {
+            return;
+        };
+        if first == self.field && path.len() == 1 {
+            let chosen = data.get(self.field).and_then(Value::as_str).unwrap_or("");
+            let Some(preset) = self
+                .values
+                .as_array()
+                .and_then(|values| values.iter().find(|preset| preset["value"] == chosen))
+            else {
+                return;
+            };
+            let chosen = Value::from(chosen);
+            for key in &self.owned {
+                data[*key] = preset["data"][*key].clone();
+            }
+            data[self.base_field] = chosen;
+        } else if self.owned.contains(&first) && changed {
+            data[self.field] = Value::from(self.custom);
+        }
+    }
 }
 
 /// A value of the running game, read-only in the inspector.
@@ -83,6 +146,51 @@ pub struct FieldInfo {
     pub label: &'static str,
     #[serde(flatten)]
     pub kind: FieldKind,
+    /// Group the property is shown in. Without one it comes first, ungrouped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub section: Option<&'static str>,
+    /// One sentence shown when the pointer rests on the property.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub help: Option<&'static str>,
+    /// The property only matters while another one has a given value. It
+    /// is shown dimmed otherwise, and keeps its value.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled_by: Option<EnabledBy>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EnabledBy {
+    pub path: Vec<&'static str>,
+    pub equals: Value,
+}
+
+impl FieldInfo {
+    fn section(mut self, section: &'static str) -> Self {
+        self.section = Some(section);
+        self
+    }
+
+    fn help(mut self, help: &'static str) -> Self {
+        self.help = Some(help);
+        self
+    }
+
+    /// Dimmed unless the switch at `path` is on.
+    fn when(mut self, path: &[&'static str]) -> Self {
+        self.enabled_by = Some(EnabledBy {
+            path: path.to_vec(),
+            equals: Value::Bool(true),
+        });
+        self
+    }
+
+    fn when_equals(mut self, path: &[&'static str], value: &'static str) -> Self {
+        self.enabled_by = Some(EnabledBy {
+            path: path.to_vec(),
+            equals: Value::from(value),
+        });
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -94,8 +202,12 @@ pub enum FieldKind {
         #[serde(skip_serializing_if = "Option::is_none")]
         min: Option<f64>,
     },
-    /// An angle stored in radians and edited in degrees.
-    Angle,
+    /// An angle stored in radians and edited in degrees. `min` is the
+    /// smallest accepted value in degrees; left out, the angle must be above 0.
+    Angle {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        min: Option<f64>,
+    },
     /// Three numbers edited as X, Y, Z.
     Vector3 {
         unit: &'static str,
@@ -148,7 +260,23 @@ fn field(path: &[&'static str], label: &'static str, kind: FieldKind) -> FieldIn
         path: path.to_vec(),
         label,
         kind,
+        section: None,
+        help: None,
+        enabled_by: None,
     }
+}
+
+/// A number with a unit that cannot go below zero.
+fn amount_of(unit: &'static str) -> FieldKind {
+    FieldKind::Number {
+        unit,
+        min: Some(0.0),
+    }
+}
+
+/// An angle that may be zero.
+fn angle_from_zero() -> FieldKind {
+    FieldKind::Angle { min: Some(0.0) }
 }
 
 fn length(min: Option<f64>) -> FieldKind {
@@ -172,6 +300,8 @@ fn build() -> Vec<ComponentInfo> {
             requires: vec![],
             conflicts: vec![],
             removable: false,
+            readouts: vec![],
+            presets: None,
             behavior: false,
             synonyms: vec!["position", "rotation", "scale"],
             live: vec![],
@@ -201,6 +331,8 @@ fn build() -> Vec<ComponentInfo> {
             requires: vec![],
             conflicts: vec![],
             removable: true,
+            readouts: vec![],
+            presets: None,
             behavior: false,
             synonyms: vec!["model", "shape", "cube", "sphere"],
             live: vec![],
@@ -234,13 +366,15 @@ fn build() -> Vec<ComponentInfo> {
             requires: vec![],
             conflicts: vec![],
             removable: true,
+            readouts: vec![],
+            presets: None,
             behavior: false,
             synonyms: vec!["view", "lens"],
             live: vec![],
             events: vec![],
             actions: vec![],
             fields: vec![
-                field(&["fovY"], "Field of View", FieldKind::Angle),
+                field(&["fovY"], "Field of View", FieldKind::Angle { min: None }),
                 field(&["near"], "Near", length(Some(0.001))),
                 field(&["far"], "Far", length(Some(0.001))),
             ],
@@ -256,6 +390,8 @@ fn build() -> Vec<ComponentInfo> {
             requires: vec![],
             conflicts: vec![],
             removable: true,
+            readouts: vec![],
+            presets: None,
             behavior: false,
             synonyms: vec!["sun", "lamp"],
             live: vec![],
@@ -290,6 +426,8 @@ fn build() -> Vec<ComponentInfo> {
             requires: vec![],
             conflicts: vec![],
             removable: true,
+            readouts: vec![],
+            presets: None,
             behavior: false,
             synonyms: vec!["collision", "trigger", "hitbox"],
             live: vec![],
@@ -345,6 +483,8 @@ fn build() -> Vec<ComponentInfo> {
             requires: vec![ColliderData::NAME],
             conflicts: vec![CharacterMotorData::NAME],
             removable: true,
+            readouts: vec![],
+            presets: None,
             behavior: false,
             synonyms: vec!["physics", "gravity", "mass"],
             live: vec![],
@@ -373,6 +513,8 @@ fn build() -> Vec<ComponentInfo> {
             requires: vec![],
             conflicts: vec![],
             removable: true,
+            readouts: vec![],
+            presets: None,
             behavior: true,
             synonyms: vec!["hp", "life", "hit points", "damage"],
             live: vec![LiveInfo {
@@ -464,6 +606,8 @@ fn build() -> Vec<ComponentInfo> {
             requires: vec![ColliderData::NAME],
             conflicts: vec![RigidBodyData::NAME],
             removable: true,
+            readouts: vec![],
+            presets: None,
             behavior: true,
             synonyms: vec!["controller", "walk", "run", "jump", "player", "movement"],
             live: vec![
@@ -501,7 +645,11 @@ fn build() -> Vec<ComponentInfo> {
                 ),
                 field(&["jumpSpeed"], "Jump Speed", speed()),
                 field(&["stepHeight"], "Step Height", length(Some(0.0))),
-                field(&["slopeLimit"], "Slope Limit", FieldKind::Angle),
+                field(
+                    &["slopeLimit"],
+                    "Slope Limit",
+                    FieldKind::Angle { min: None },
+                ),
             ],
         },
         ComponentInfo {
@@ -510,11 +658,13 @@ fn build() -> Vec<ComponentInfo> {
             name: PlayerInputData::NAME,
             title: "Player Input",
             category: "Movement",
-            description: "Lets the player drive the Character Motor: move with W A S D or the arrows, Space to jump, Shift to sprint.",
+            description: "Lets the player drive the Character Motor: move with W A S D or the arrows, Space to jump, Shift to sprint, C or Control to crouch.",
             default: to_value(&PlayerInputData::default()),
             requires: vec![CharacterMotorData::NAME, ColliderData::NAME],
             conflicts: vec![],
             removable: true,
+            readouts: vec![],
+            presets: None,
             behavior: true,
             synonyms: vec!["keyboard", "controls", "wasd", "zqsd"],
             live: vec![],
@@ -533,6 +683,8 @@ fn build() -> Vec<ComponentInfo> {
             requires: vec![CameraData::NAME],
             conflicts: vec![],
             removable: true,
+            readouts: vec![],
+            presets: None,
             behavior: true,
             synonyms: vec!["fps", "look", "mouse look", "view"],
             live: vec![],
@@ -549,9 +701,14 @@ fn build() -> Vec<ComponentInfo> {
                         min: Some(0.001),
                     },
                 ),
-                field(&["pitchLimit"], "Pitch Limit", FieldKind::Angle),
+                field(
+                    &["pitchLimit"],
+                    "Pitch Limit",
+                    FieldKind::Angle { min: None },
+                ),
             ],
         },
+        first_person_controller(),
         ComponentInfo {
             id: "d2o.kill_zone",
             version: 1,
@@ -561,8 +718,14 @@ fn build() -> Vec<ComponentInfo> {
             description: "A volume characters must not stay in. Entering it sends them back to their last checkpoint, or takes all their health. Its collider becomes a trigger.",
             default: to_value(&KillZoneData::default()),
             requires: vec![ColliderData::NAME],
-            conflicts: vec![CharacterMotorData::NAME, CheckpointData::NAME],
+            conflicts: vec![
+                CharacterMotorData::NAME,
+                FirstPersonControllerData::NAME,
+                CheckpointData::NAME,
+            ],
             removable: true,
+            readouts: vec![],
+            presets: None,
             behavior: true,
             synonyms: vec!["death", "pit", "void", "respawn", "fall", "out of bounds"],
             live: vec![],
@@ -590,8 +753,14 @@ fn build() -> Vec<ComponentInfo> {
             description: "A place a character comes back to. Entering its volume makes it the respawn point. Its collider becomes a trigger.",
             default: to_value(&CheckpointData::default()),
             requires: vec![ColliderData::NAME],
-            conflicts: vec![CharacterMotorData::NAME, KillZoneData::NAME],
+            conflicts: vec![
+                CharacterMotorData::NAME,
+                FirstPersonControllerData::NAME,
+                KillZoneData::NAME,
+            ],
             removable: true,
+            readouts: vec![],
+            presets: None,
             behavior: true,
             synonyms: vec!["spawn", "respawn", "save point", "start"],
             live: vec![],
@@ -605,6 +774,270 @@ fn build() -> Vec<ComponentInfo> {
             fields: vec![],
         },
     ]
+}
+
+const MOVEMENT: &str = "Movement";
+const JUMP: &str = "Jump & Gravity";
+const VIEW: &str = "Camera";
+const COLLISION: &str = "Collision";
+const ADVANCED: &str = "Advanced";
+
+fn first_person_controller() -> ComponentInfo {
+    use crate::first_person::{FirstPersonPreset, PRESET_OWNED, preset_table};
+
+    let acceleration = || FieldKind::Number {
+        unit: "m/s²",
+        min: Some(0.001),
+    };
+    let mut presets: Vec<ChoiceOption> = FirstPersonPreset::NAMED
+        .iter()
+        .map(|preset| choice(preset.key(), preset.label()))
+        .collect();
+    presets.push(choice(
+        FirstPersonPreset::Custom.key(),
+        FirstPersonPreset::Custom.label(),
+    ));
+
+    ComponentInfo {
+        id: "d2o.first_person_controller",
+        version: 1,
+        name: FirstPersonControllerData::NAME,
+        title: "First Person Controller",
+        category: "Movement",
+        description: "A whole first person character: it reads the keys and the mouse, moves the object with its own capsule and drives a camera. Start from a preset, then tune.",
+        default: to_value(&FirstPersonControllerData::default()),
+        requires: vec![],
+        // It brings its own capsule, its own motor and its own input.
+        conflicts: vec![
+            ColliderData::NAME,
+            RigidBodyData::NAME,
+            CharacterMotorData::NAME,
+            PlayerInputData::NAME,
+            KillZoneData::NAME,
+            CheckpointData::NAME,
+        ],
+        removable: true,
+        behavior: true,
+        synonyms: vec![
+            "fps", "player", "walk", "run", "jump", "crouch", "sprint", "preset", "tactical",
+            "modern", "arena", "realistic", "retro",
+        ],
+        live: vec![
+            LiveInfo {
+                key: "grounded",
+                label: "On Ground",
+                unit: "",
+            },
+            LiveInfo {
+                key: "speed",
+                label: "Speed",
+                unit: " m/s",
+            },
+            LiveInfo {
+                key: "crouched",
+                label: "Crouched",
+                unit: "",
+            },
+        ],
+        events: vec![],
+        actions: vec![],
+        readouts: vec![
+            ReadoutInfo {
+                label: "Jump Height",
+                unit: "m",
+                section: JUMP,
+                formula: "jumpHeight",
+                inputs: vec![vec!["jump", "velocity"], vec!["jump", "gravity"]],
+                help: "Height a jump reaches on flat ground: velocity² / (2 × gravity).",
+            },
+            ReadoutInfo {
+                label: "Jump Duration",
+                unit: "s",
+                section: JUMP,
+                formula: "jumpDuration",
+                inputs: vec![vec!["jump", "velocity"], vec!["jump", "gravity"]],
+                help: "Time from takeoff to landing on flat ground: 2 × velocity / gravity.",
+            },
+        ],
+        presets: Some(PresetInfo {
+            field: "preset",
+            base_field: "basedOn",
+            custom: FirstPersonPreset::Custom.key(),
+            owned: PRESET_OWNED.to_vec(),
+            values: preset_table(),
+        }),
+        fields: vec![
+            field(&["preset"], "Preset", FieldKind::Choice { options: presets })
+                .help("A named set of values. Changing a value below turns it into Custom."),
+            field(&["camera"], "Camera", FieldKind::Object { required: true })
+                .help("The camera object that shows what the character sees."),
+            // Movement
+            field(&["movement", "walkSpeed"], "Walk Speed", speed())
+                .section(MOVEMENT)
+                .help("Speed on the ground."),
+            field(&["movement", "sprint"], "Sprint", FieldKind::Bool)
+                .section(MOVEMENT)
+                .help("Hold Shift to go faster."),
+            field(&["movement", "sprintSpeed"], "Sprint Speed", speed())
+                .section(MOVEMENT)
+                .when(&["movement", "sprint"]),
+            field(&["movement", "crouch"], "Crouch", FieldKind::Bool)
+                .section(MOVEMENT)
+                .help("Hold C or Control to get lower and slower."),
+            field(&["movement", "crouchSpeed"], "Crouch Speed", speed())
+                .section(MOVEMENT)
+                .when(&["movement", "crouch"]),
+            field(
+                &["movement", "strafeMultiplier"],
+                "Strafe Multiplier",
+                amount_of("×"),
+            )
+            .section(MOVEMENT)
+            .help("Multiplies the sideways part of the movement. 1 is as fast as forward."),
+            field(
+                &["movement", "backwardMultiplier"],
+                "Backward Multiplier",
+                amount_of("×"),
+            )
+            .section(MOVEMENT)
+            .help("Multiplies the backward part of the movement."),
+            field(
+                &["movement", "groundAcceleration"],
+                "Ground Acceleration",
+                acceleration(),
+            )
+            .section(MOVEMENT)
+            .help("How fast the character speeds up on the ground."),
+            field(
+                &["movement", "groundDeceleration"],
+                "Ground Deceleration",
+                acceleration(),
+            )
+            .section(MOVEMENT)
+            .help("How fast the character slows down on the ground."),
+            field(
+                &["movement", "airAcceleration"],
+                "Air Acceleration",
+                amount_of("m/s²"),
+            )
+            .section(MOVEMENT)
+            .help("How fast the speed changes in the air. 0 keeps the speed it left the ground with."),
+            // Jump & Gravity
+            field(&["jump", "enabled"], "Jump", FieldKind::Bool)
+                .section(JUMP)
+                .help("Space jumps. Gravity applies either way."),
+            field(&["jump", "gravity"], "Gravity", acceleration()).section(JUMP),
+            field(&["jump", "velocity"], "Jump Velocity", speed())
+                .section(JUMP)
+                .when(&["jump", "enabled"])
+                .help("Upward speed a jump gives."),
+            field(&["jump", "maxFallSpeed"], "Max Fall Speed", speed()).section(JUMP),
+            field(&["jump", "coyoteTime"], "Coyote Time", amount_of("s"))
+                .section(JUMP)
+                .when(&["jump", "enabled"])
+                .help("Time after walking off an edge during which a jump still works."),
+            field(&["jump", "buffer"], "Jump Buffer", amount_of("s"))
+                .section(JUMP)
+                .when(&["jump", "enabled"])
+                .help("Time a jump pressed too early waits for the ground."),
+            // Camera
+            field(&["view", "fovY"], "Vertical FOV", FieldKind::Angle { min: None })
+                .section(VIEW)
+                .help("Vertical field of view. Replaces the one of the camera while the game runs."),
+            field(&["view", "fovEffects"], "FOV Effects", FieldKind::Bool)
+                .section(VIEW)
+                .help("Lets the field of view change with what the character does."),
+            field(
+                &["view", "sprintFovBoost"],
+                "Sprint FOV Boost",
+                angle_from_zero(),
+            )
+            .section(VIEW)
+            .when(&["view", "fovEffects"])
+            .help("Added to the field of view while sprinting."),
+            field(&["view", "eyeHeight"], "Camera Height", length(Some(0.0)))
+                .section(VIEW)
+                .help("Height of the eyes above the feet."),
+            field(&["view", "headBob"], "Head Bob", FieldKind::Bool).section(VIEW),
+            field(
+                &["view", "headBobAmplitude"],
+                "Head Bob Amplitude",
+                length(Some(0.0)),
+            )
+            .section(VIEW)
+            .when(&["view", "headBob"]),
+            field(
+                &["view", "headBobFrequency"],
+                "Head Bob Frequency",
+                amount_of("Hz"),
+            )
+            .section(VIEW)
+            .when(&["view", "headBob"])
+            .help("Bobs per second at walking speed."),
+            field(&["view", "tilt"], "Camera Tilt", FieldKind::Bool).section(VIEW),
+            field(&["view", "tiltAngle"], "Tilt Angle", angle_from_zero())
+                .section(VIEW)
+                .when(&["view", "tilt"])
+                .help("How far the view leans when strafing at walking speed."),
+            field(&["view", "landingDip"], "Landing Dip", length(Some(0.0)))
+                .section(VIEW)
+                .help("How far the view dips on landing. 0 for none."),
+            field(
+                &["sensitivity"],
+                "Sensitivity",
+                FieldKind::Number {
+                    unit: "",
+                    min: Some(0.001),
+                },
+            )
+            .section(VIEW)
+            .help("Multiplies how far the view turns for a mouse movement. Not part of a preset."),
+            field(&["pitchLimit"], "Pitch Limit", FieldKind::Angle { min: None })
+                .section(VIEW)
+                .help("How far up and down the view can turn. Not part of a preset."),
+            // Collision
+            field(&["collision", "height"], "Player Height", length(Some(0.001)))
+                .section(COLLISION)
+                .help("Total height of the capsule, caps included."),
+            field(&["collision", "radius"], "Capsule Radius", length(Some(0.001)))
+                .section(COLLISION),
+            field(
+                &["collision", "crouchHeight"],
+                "Crouch Height",
+                length(Some(0.001)),
+            )
+            .section(COLLISION)
+            .when(&["movement", "crouch"])
+            .help("Total height while crouched. The feet stay where they are."),
+            field(&["collision", "stepHeight"], "Step Height", length(Some(0.0)))
+                .section(COLLISION)
+                .help("Tallest step climbed without jumping."),
+            field(
+                &["collision", "slopeLimit"],
+                "Max Slope Angle",
+                FieldKind::Angle { min: None },
+            )
+            .section(COLLISION),
+            // Advanced
+            field(
+                &["movement", "model"],
+                "Movement Model",
+                FieldKind::Choice {
+                    options: vec![choice("standard", "Standard"), choice("arena", "Arena")],
+                },
+            )
+            .section(ADVANCED)
+            .help("Standard goes toward the speed asked. Arena adds speed along the direction asked and keeps its momentum in the air."),
+            field(&["movement", "airSpeedLimit"], "Air Speed Limit", speed())
+                .section(ADVANCED)
+                .when_equals(&["movement", "model"], "arena")
+                .help("The speed that steering in the air cannot go beyond. A speed already above it is kept."),
+            field(&["jump", "autoBunnyHop"], "Auto Bunny Hop", FieldKind::Bool)
+                .section(ADVANCED)
+                .when(&["jump", "enabled"])
+                .help("Holding the jump key jumps again on every landing."),
+        ],
+    }
 }
 
 fn speed() -> FieldKind {
@@ -698,6 +1131,7 @@ pub fn normalized(name: &str, value: &Value) -> Value {
         CharacterMotorData::NAME => through::<CharacterMotorData>(value),
         PlayerInputData::NAME => through::<PlayerInputData>(value),
         FirstPersonCameraData::NAME => through::<FirstPersonCameraData>(value),
+        FirstPersonControllerData::NAME => through::<FirstPersonControllerData>(value),
         KillZoneData::NAME => through::<KillZoneData>(value),
         CheckpointData::NAME => through::<CheckpointData>(value),
         TransformData::NAME => through::<TransformData>(value),
@@ -818,6 +1252,68 @@ mod tests {
         assert!(health.behavior);
         assert!(health.events.iter().any(|event| event.id == "died"));
         assert!(health.actions.iter().any(|action| action.id == "damage"));
+    }
+
+    #[test]
+    fn sections_help_and_dimming_reach_the_editor() {
+        let value: Value = serde_json::from_str(&to_json()).unwrap();
+        let controller = value["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|info| info["name"] == "FirstPersonController")
+            .unwrap();
+        let fields = controller["fields"].as_array().unwrap();
+        let find = |label: &str| fields.iter().find(|field| field["label"] == label).unwrap();
+        assert!(find("Preset").get("section").is_none());
+        assert_eq!(find("Walk Speed")["section"], "Movement");
+        assert_eq!(
+            find("Sprint Speed")["enabledBy"]["path"],
+            json!(["movement", "sprint"])
+        );
+        assert_eq!(find("Sprint Speed")["enabledBy"]["equals"], true);
+        assert_eq!(find("Air Speed Limit")["enabledBy"]["equals"], "arena");
+        assert_eq!(find("Tilt Angle")["min"], 0.0);
+        assert!(find("Jump Velocity")["help"].is_string());
+        assert_eq!(controller["readouts"][0]["formula"], "jumpHeight");
+        assert_eq!(controller["presets"]["baseField"], "basedOn");
+        assert_eq!(controller["presets"]["values"][1]["value"], "modern");
+        // A component without presets says nothing about them.
+        assert!(value["components"][0].get("presets").is_none());
+        // Every section used is one of the five of the inspector.
+        for field in fields {
+            if let Some(section) = field.get("section") {
+                assert!(
+                    [MOVEMENT, JUMP, VIEW, COLLISION, ADVANCED]
+                        .contains(&section.as_str().unwrap())
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn dimming_points_at_existing_properties() {
+        for info in components() {
+            for field in &info.fields {
+                if let Some(rule) = &field.enabled_by {
+                    let found = rule
+                        .path
+                        .iter()
+                        .try_fold(&info.default, |v, key| v.get(key));
+                    assert!(found.is_some(), "{} {:?}", info.name, rule.path);
+                }
+            }
+            for readout in &info.readouts {
+                for input in &readout.inputs {
+                    assert!(
+                        input
+                            .iter()
+                            .try_fold(&info.default, |v, key| v.get(key))
+                            .is_some()
+                    );
+                }
+            }
+        }
     }
 
     #[test]

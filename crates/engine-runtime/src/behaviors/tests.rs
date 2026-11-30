@@ -12,14 +12,14 @@ use super::*;
 use crate::scene::{ObjectIndex, spawn_scene};
 use crate::simulation::SimulationPlugin;
 
-const PLAYER: u128 = 1;
-const CAMERA: u128 = 2;
+pub(super) const PLAYER: u128 = 1;
+pub(super) const CAMERA: u128 = 2;
 
-fn id(last: u128) -> Uuid {
+pub(super) fn id(last: u128) -> Uuid {
     Uuid::from_u128(0x00000000_0000_4000_8000_000000000000 + last)
 }
 
-fn object(n: u128, name: &str, position: [f32; 3], components: &str) -> String {
+pub(super) fn object(n: u128, name: &str, position: [f32; 3], components: &str) -> String {
     format!(
         r#"{{"id":"{}","name":"{name}","parent":null,"active":true,"components":{{"Transform":{{"position":[{},{},{}]}}{components}}}}}"#,
         id(n),
@@ -29,7 +29,7 @@ fn object(n: u128, name: &str, position: [f32; 3], components: &str) -> String {
     )
 }
 
-fn solid(n: u128, name: &str, position: [f32; 3], size: [f32; 3]) -> String {
+pub(super) fn solid(n: u128, name: &str, position: [f32; 3], size: [f32; 3]) -> String {
     object(
         n,
         name,
@@ -79,17 +79,17 @@ fn world(frame_hz: f64, motor: &str, extra: &[String]) -> App {
     app
 }
 
-fn run(app: &mut App, seconds: f64, frame_hz: f64) {
+pub(super) fn run(app: &mut App, seconds: f64, frame_hz: f64) {
     for _ in 0..(seconds * frame_hz).round() as u32 {
         app.update();
     }
 }
 
-fn key(app: &mut App, code: KeyCode, pressed: bool) {
+pub(super) fn key(app: &mut App, code: KeyCode, pressed: bool) {
     send_key(app.world_mut(), code, pressed, Entity::PLACEHOLDER);
 }
 
-fn player(app: &App) -> Entity {
+pub(super) fn player(app: &App) -> Entity {
     app.world()
         .resource::<ObjectIndex>()
         .get(id(PLAYER))
@@ -98,14 +98,14 @@ fn player(app: &App) -> Entity {
 
 /// Where the player is drawn. At 60 pictures a second every picture ends on
 /// a physics step, so this is also where the simulation has it.
-fn position(app: &mut App) -> Vec3 {
+pub(super) fn position(app: &mut App) -> Vec3 {
     app.world()
         .get::<Transform>(player(app))
         .unwrap()
         .translation
 }
 
-fn motor(app: &App) -> CharacterMotor {
+pub(super) fn motor(app: &App) -> CharacterMotor {
     app.world()
         .get::<CharacterMotor>(player(app))
         .unwrap()
@@ -467,7 +467,7 @@ fn speed_and_jump_do_not_depend_on_the_picture_rate() {
 }
 
 /// A slab whose top rises toward -Z at the given angle, starting on the floor at z = -2.
-fn slope(degrees: f32) -> String {
+pub(super) fn slope(degrees: f32) -> String {
     let angle = degrees.to_radians();
     let length = 12.0_f32;
     // Rotation about X: positive lifts the far (-Z) end.
@@ -550,7 +550,13 @@ fn walking_never_loses_a_step() {
     }
 }
 
-fn zone(n: u128, name: &str, position: [f32; 3], size: [f32; 3], component: &str) -> String {
+pub(super) fn zone(
+    n: u128,
+    name: &str,
+    position: [f32; 3],
+    size: [f32; 3],
+    component: &str,
+) -> String {
     object(
         n,
         name,
@@ -562,7 +568,7 @@ fn zone(n: u128, name: &str, position: [f32; 3], size: [f32; 3], component: &str
     )
 }
 
-fn count<M: Message>(app: &mut App) -> usize {
+pub(super) fn count<M: Message>(app: &mut App) -> usize {
     app.world_mut()
         .resource_mut::<Messages<M>>()
         .drain()

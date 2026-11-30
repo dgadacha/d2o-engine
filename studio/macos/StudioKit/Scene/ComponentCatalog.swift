@@ -3,7 +3,7 @@ import Foundation
 /// The engine's description of the built-in components
 /// (crates/engine-core/src/catalog.rs). The inspector is built from it.
 public struct ComponentCatalog: Decodable, Equatable, Sendable {
-    public static let supportedVersion = 4
+    public static let supportedVersion = 5
 
     public let version: Int
     public let components: [ComponentInfo]
@@ -58,12 +58,31 @@ public struct ComponentInfo: Decodable, Equatable, Identifiable, Sendable {
     public let live: [LiveInfo]
     public let events: [SignalInfo]
     public let actions: [SignalInfo]
+    /// Values computed from properties, shown read-only.
+    public let readouts: [ReadoutInfo]
+    /// Named sets of values the component can be switched to.
+    public let presets: PresetInfo?
 
     public var id: String { name }
 
+    /// The properties shown before any section, then each section in the
+    /// order its first property appears.
+    public var groups: [FieldGroup] {
+        var order: [String?] = []
+        var groups: [String?: [FieldInfo]] = [:]
+        for field in fields {
+            if groups[field.section] == nil { order.append(field.section) }
+            groups[field.section, default: []].append(field)
+        }
+        // Ungrouped properties come first wherever the catalog lists them.
+        return (order.filter { $0 == nil } + order.filter { $0 != nil }).map {
+            FieldGroup(section: $0, fields: groups[$0] ?? [])
+        }
+    }
+
     private enum Key: String, CodingKey {
         case id, version, name, title, category, description, `default`, requires, removable, behavior, synonyms
-        case fields, live, events, actions
+        case fields, live, events, actions, readouts, presets
     }
 
     public init(from decoder: Decoder) throws {
@@ -83,6 +102,70 @@ public struct ComponentInfo: Decodable, Equatable, Identifiable, Sendable {
         live = try container.decodeIfPresent([LiveInfo].self, forKey: .live) ?? []
         events = try container.decodeIfPresent([SignalInfo].self, forKey: .events) ?? []
         actions = try container.decodeIfPresent([SignalInfo].self, forKey: .actions) ?? []
+        readouts = try container.decodeIfPresent([ReadoutInfo].self, forKey: .readouts) ?? []
+        presets = try container.decodeIfPresent(PresetInfo.self, forKey: .presets)
+    }
+}
+
+/// The properties of one section of a component, or the ungrouped ones.
+public struct FieldGroup: Equatable, Identifiable, Sendable {
+    public let section: String?
+    public let fields: [FieldInfo]
+    public var id: String { section ?? "" }
+}
+
+/// A value computed from properties of a component, read-only.
+public struct ReadoutInfo: Decodable, Equatable, Identifiable, Sendable {
+    public let label: String
+    public let unit: String
+    public let section: String
+    public let formula: String
+    /// Where the inputs of the formula live inside the component data.
+    public let inputs: [[String]]
+    public let help: String
+    public var id: String { label }
+
+    /// The value for this component data, or nil when an input is missing,
+    /// the formula is unknown or the result is not a number.
+    public func value(in data: JSONValue?) -> Double? {
+        let numbers = inputs.compactMap { data?.value(at: $0)?.number }
+        guard numbers.count == inputs.count, numbers.count == 2, numbers[1] != 0 else { return nil }
+        let (a, b) = (numbers[0], numbers[1])
+        switch formula {
+        case "jumpHeight": return a * a / (2 * b)
+        case "jumpDuration": return 2 * a / b
+        default: return nil
+        }
+    }
+}
+
+/// The named sets of values of a component. The engine writes the values
+/// when one is chosen and switches to `custom` when one is changed by hand.
+public struct PresetInfo: Decodable, Equatable, Sendable {
+    public struct Value: Decodable, Equatable, Sendable {
+        public let value: String
+        public let label: String
+    }
+
+    /// Property that holds the name of the preset.
+    public let field: String
+    /// Property that remembers the last named preset.
+    public let baseField: String
+    public let custom: String
+    public let values: [Value]
+
+    public func label(_ value: String) -> String {
+        values.first { $0.value == value }?.label ?? value
+    }
+}
+
+/// A property that only matters while another one has a given value.
+public struct EnabledBy: Decodable, Equatable, Sendable {
+    public let path: [String]
+    public let equals: JSONValue
+
+    public func isMet(in data: JSONValue?) -> Bool {
+        data?.value(at: path) == equals
     }
 }
 
@@ -123,8 +206,9 @@ public struct VariantOption: Decodable, Equatable, Sendable {
 public struct FieldInfo: Decodable, Equatable, Identifiable, Sendable {
     public enum Kind: Equatable, Sendable {
         case number(unit: String, min: Double?)
-        /// Stored in radians, edited in degrees.
-        case angle
+        /// Stored in radians, edited in degrees. `min` is the smallest
+        /// accepted value in degrees; nil means the angle must be above 0.
+        case angle(min: Double?)
         case vector3(unit: String)
         /// Euler angles in degrees, backed by the quaternion of the transform.
         case rotationDegrees
@@ -142,30 +226,45 @@ public struct FieldInfo: Decodable, Equatable, Identifiable, Sendable {
     public let path: [String]
     public let label: String
     public let kind: Kind
+    /// Group the property is shown in; nil comes first, ungrouped.
+    public let section: String?
+    /// One sentence shown when the pointer rests on the property.
+    public let help: String?
+    /// Shown dimmed unless this is met. The value is kept either way.
+    public let enabledBy: EnabledBy?
 
     public var id: String { path.joined(separator: ".") }
 
     private enum Key: String, CodingKey {
-        case path, label, kind, unit, min, alpha, options, primitives, required
+        case path, label, kind, unit, min, alpha, options, primitives, required, section, help, enabledBy
     }
 
-    public init(path: [String], label: String, kind: Kind) {
+    public init(
+        path: [String], label: String, kind: Kind, section: String? = nil, help: String? = nil,
+        enabledBy: EnabledBy? = nil
+    ) {
         self.path = path
         self.label = label
         self.kind = kind
+        self.section = section
+        self.help = help
+        self.enabledBy = enabledBy
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: Key.self)
         path = try container.decode([String].self, forKey: .path)
         label = try container.decode(String.self, forKey: .label)
+        section = try container.decodeIfPresent(String.self, forKey: .section)
+        help = try container.decodeIfPresent(String.self, forKey: .help)
+        enabledBy = try container.decodeIfPresent(EnabledBy.self, forKey: .enabledBy)
         let name = try container.decode(String.self, forKey: .kind)
         switch name {
         case "number":
             kind = .number(
                 unit: try container.decodeIfPresent(String.self, forKey: .unit) ?? "",
                 min: try container.decodeIfPresent(Double.self, forKey: .min))
-        case "angle": kind = .angle
+        case "angle": kind = .angle(min: try container.decodeIfPresent(Double.self, forKey: .min))
         case "vector3": kind = .vector3(unit: try container.decodeIfPresent(String.self, forKey: .unit) ?? "")
         case "rotationDegrees": kind = .rotationDegrees
         case "color": kind = .color(alpha: try container.decodeIfPresent(Bool.self, forKey: .alpha) ?? false)

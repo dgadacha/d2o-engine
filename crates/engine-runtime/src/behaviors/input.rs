@@ -22,6 +22,7 @@ pub struct ActionMap {
     pub right: Vec<KeyCode>,
     pub jump: Vec<KeyCode>,
     pub sprint: Vec<KeyCode>,
+    pub crouch: Vec<KeyCode>,
 }
 
 impl Default for ActionMap {
@@ -33,6 +34,7 @@ impl Default for ActionMap {
             right: vec![KeyCode::KeyD, KeyCode::ArrowRight],
             jump: vec![KeyCode::Space],
             sprint: vec![KeyCode::ShiftLeft, KeyCode::ShiftRight],
+            crouch: vec![KeyCode::KeyC, KeyCode::ControlLeft, KeyCode::ControlRight],
         }
     }
 }
@@ -43,14 +45,18 @@ impl Default for ActionMap {
 pub struct MoveIntent {
     /// Direction on the ground in world space (x, z), length at most 1.
     pub direction: Vec2,
+    /// Where the character faces on the ground in world space (x, z), unit
+    /// length. The motor needs it to tell sideways and backward from forward.
+    /// Zero when it does not matter.
+    pub facing: Vec2,
     pub sprint: bool,
-    /// Seconds a jump request stays valid. A press made between two physics
-    /// steps is kept until a step can use it.
-    pub jump_buffer: f32,
+    pub crouch: bool,
+    /// The jump key went down. It stays true until a physics step has seen
+    /// it, so a press made between two steps is not lost; the motor clears it.
+    pub jump_pressed: bool,
+    /// The jump key is down.
+    pub jump_held: bool,
 }
-
-/// How long a jump press waits for the character to be able to jump.
-pub const JUMP_BUFFER_SECONDS: f32 = 0.15;
 
 /// Marks an object driven by the player.
 #[derive(Component, Debug, Clone, Copy, Default)]
@@ -187,7 +193,6 @@ pub fn move_axes(map: &ActionMap, keys: &ButtonInput<KeyCode>) -> Vec2 {
 /// Turns the keys into a direction relative to where the active camera
 /// looks, flattened on the ground. Diagonals are not faster.
 fn read_player_input(
-    time: Res<Time>,
     map: Res<ActionMap>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
     cameras: Query<(&Camera, &GlobalTransform)>,
@@ -205,14 +210,17 @@ fn read_player_input(
         });
     let direction = (right * axes.x + forward * axes.y).clamp_length_max(1.0);
     let jump = keys.any_just_pressed(map.jump.iter().copied());
+    let held = keys.any_pressed(map.jump.iter().copied());
     let sprint = keys.any_pressed(map.sprint.iter().copied());
+    let crouch = keys.any_pressed(map.crouch.iter().copied());
     for mut intent in &mut players {
         intent.direction = direction;
+        intent.facing = forward;
         intent.sprint = sprint;
+        intent.crouch = crouch;
+        intent.jump_held = held;
         if jump {
-            intent.jump_buffer = JUMP_BUFFER_SECONDS;
-        } else if intent.jump_buffer > 0.0 {
-            intent.jump_buffer = (intent.jump_buffer - time.delta_secs()).max(0.0);
+            intent.jump_pressed = true;
         }
     }
 }

@@ -605,7 +605,7 @@ final class CatalogTests: XCTestCase {
         let catalog = try ComponentCatalog.decode(json)
         XCTAssertEqual(catalog.components.count, 4)
         let camera = try XCTUnwrap(catalog.component("Camera"))
-        XCTAssertEqual(camera.fields[0].kind, .angle)
+        XCTAssertEqual(camera.fields[0].kind, .angle(min: nil))
         XCTAssertEqual(camera.fields[1].kind, .number(unit: "m", min: 0.001))
         XCTAssertEqual(camera.fields[2].kind, .unknown("hologram"))
         guard case .variant(let options) = try XCTUnwrap(catalog.component("Collider")).fields[0].kind else {
@@ -647,6 +647,51 @@ final class CatalogTests: XCTestCase {
         let old = try ComponentCatalog.decode(self.json)
         XCTAssertFalse(try XCTUnwrap(old.component("Camera")).behavior)
         XCTAssertEqual(old.component("Camera")?.stableID, "Camera")
+    }
+
+    func testSectionsHelpDimmingAndComputedValues() throws {
+        let json = """
+            {"version":5,"components":[
+              {"name":"Mover","title":"Mover","category":"Movement","description":"Moves.",
+               "default":{"preset":"fast","basedOn":"fast","jump":{"on":true,"velocity":5,"gravity":10},"model":"arena","limit":3},
+               "fields":[
+                 {"path":["jump","velocity"],"label":"Velocity","kind":"number","unit":"m/s","section":"Jump","help":"Upward speed.",
+                  "enabledBy":{"path":["jump","on"],"equals":true}},
+                 {"path":["preset"],"label":"Preset","kind":"choice","options":[{"value":"fast","label":"Fast"}]},
+                 {"path":["limit"],"label":"Limit","kind":"angle","min":0,"section":"Advanced",
+                  "enabledBy":{"path":["model"],"equals":"arena"}},
+                 {"path":["jump","on"],"label":"Jump","kind":"bool","section":"Jump"}],
+               "readouts":[
+                 {"label":"Height","unit":"m","section":"Jump","formula":"jumpHeight","inputs":[["jump","velocity"],["jump","gravity"]],"help":"h"},
+                 {"label":"Duration","unit":"s","section":"Jump","formula":"jumpDuration","inputs":[["jump","velocity"],["jump","gravity"]],"help":"d"},
+                 {"label":"Odd","unit":"","section":"Jump","formula":"unknown","inputs":[["jump","velocity"],["jump","gravity"]],"help":""}],
+               "presets":{"field":"preset","baseField":"basedOn","custom":"custom","owned":["jump"],
+                          "values":[{"value":"fast","label":"Fast","data":{"jump":{}}}]}}
+            ]}
+            """
+        let mover = try XCTUnwrap(try ComponentCatalog.decode(json).component("Mover"))
+        // Ungrouped properties first, then the sections in the order they appear.
+        XCTAssertEqual(mover.groups.map(\.section), [nil, "Jump", "Advanced"])
+        XCTAssertEqual(mover.groups[1].fields.map(\.label), ["Velocity", "Jump"])
+        XCTAssertEqual(mover.fields[0].help, "Upward speed.")
+        XCTAssertEqual(mover.fields[2].kind, .angle(min: 0))
+
+        let velocity = try XCTUnwrap(mover.fields[0].enabledBy)
+        XCTAssertTrue(velocity.isMet(in: mover.default))
+        let off = JSONValue.object(["jump": .object(["on": .bool(false)])])
+        XCTAssertFalse(velocity.isMet(in: off))
+        XCTAssertFalse(velocity.isMet(in: nil))
+        XCTAssertTrue(try XCTUnwrap(mover.fields[2].enabledBy).isMet(in: mover.default))
+
+        XCTAssertEqual(mover.readouts[0].value(in: mover.default), 1.25)
+        XCTAssertEqual(mover.readouts[1].value(in: mover.default), 1)
+        XCTAssertNil(mover.readouts[2].value(in: mover.default), "an unknown formula shows nothing")
+        XCTAssertNil(mover.readouts[0].value(in: off), "a missing input shows nothing")
+        let weightless = JSONValue.object(["jump": .object(["velocity": .number(5), "gravity": .number(0)])])
+        XCTAssertNil(mover.readouts[0].value(in: weightless), "no division by zero")
+
+        XCTAssertEqual(mover.presets?.label("fast"), "Fast")
+        XCTAssertEqual(mover.presets?.label("gone"), "gone")
     }
 
     func testSharedValue() {

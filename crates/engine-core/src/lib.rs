@@ -8,6 +8,7 @@ pub mod catalog;
 pub mod commands;
 pub mod components;
 pub mod editor;
+pub mod first_person;
 pub mod io;
 pub mod paths;
 pub mod project;

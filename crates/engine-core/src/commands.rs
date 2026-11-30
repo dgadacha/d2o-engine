@@ -346,7 +346,17 @@ impl SceneFile {
                 {
                     set_rotation_degrees(&mut data, &path[1..], value)?;
                 } else {
+                    let before = data.clone();
                     set_at_path(&mut data, path, value.clone())?;
+                    // Choosing a preset writes its values; changing one of
+                    // them by hand makes the preset custom.
+                    if let Some(presets) =
+                        catalog::component(component).and_then(|info| info.presets.as_ref())
+                    {
+                        // 8 and 8.0 are the same value: compare what would be stored.
+                        let changed = catalog::normalized(component, &data) != before;
+                        presets.after_edit(&mut data, path, changed);
+                    }
                 }
                 object.components.insert(component.clone(), data);
             }
@@ -1288,5 +1298,144 @@ mod tests {
         )
         .unwrap();
         assert_eq!(catalog::broken_references(&off), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_preset_is_one_step_and_a_manual_change_makes_it_custom() {
+        const FPC: &str = "FirstPersonController";
+        let set = |path: &[&str], value: Value| SceneCommand::SetProperty {
+            id: id(4),
+            component: FPC.into(),
+            path: path.iter().map(|key| (*key).to_owned()).collect(),
+            value,
+        };
+        let mut editor = crate::SceneEditor::new(scene());
+        editor
+            .transact(
+                "Add",
+                &[
+                    SceneCommand::AddComponent {
+                        id: id(4),
+                        component: FPC.into(),
+                        value: None,
+                    },
+                    set(&["camera"], json!(id(2))),
+                    set(&["sensitivity"], json!(1.5)),
+                    set(&["enabled"], json!(false)),
+                ],
+            )
+            .unwrap();
+        let data = |editor: &crate::SceneEditor| {
+            editor.scene().object(id(4)).unwrap().components[FPC].clone()
+        };
+        // What belongs to the scene and to the player is not a preset value.
+        assert_eq!(data(&editor)["preset"], "modern");
+        assert_eq!(data(&editor)["movement"]["walkSpeed"], 5.0);
+
+        // Choosing a preset: one command, every value of the preset, one undo.
+        let depth = editor.undo_depth();
+        editor
+            .transact("Preset", &[set(&["preset"], json!("arena"))])
+            .unwrap();
+        let arena = data(&editor);
+        assert_eq!(editor.undo_depth(), depth + 1);
+        assert_eq!(arena["preset"], "arena");
+        assert_eq!(arena["basedOn"], "arena");
+        assert_eq!(arena["movement"]["walkSpeed"], 8.0);
+        assert_eq!(arena["movement"]["model"], "arena");
+        assert_eq!(arena["jump"]["velocity"], 7.0);
+        assert_eq!(arena["jump"]["autoBunnyHop"], true);
+        assert_eq!(arena["collision"]["stepHeight"], 0.4);
+        assert_eq!(arena["camera"], json!(id(2)), "the camera is kept");
+        assert_eq!(arena["sensitivity"], 1.5);
+        assert_eq!(arena["enabled"], false);
+
+        // Changing a value by hand: Custom, and nothing else moves.
+        editor
+            .transact("Speed", &[set(&["movement", "walkSpeed"], json!(9))])
+            .unwrap();
+        let custom = data(&editor);
+        assert_eq!(custom["preset"], "custom");
+        assert_eq!(custom["basedOn"], "arena");
+        assert_eq!(custom["movement"]["walkSpeed"], 9.0);
+        assert_eq!(custom["jump"], arena["jump"]);
+        assert_eq!(custom["view"], arena["view"]);
+
+        // Writing the same value again, or a value presets do not own, changes nothing.
+        editor.undo();
+        editor
+            .transact("Same", &[set(&["movement", "walkSpeed"], json!(8))])
+            .unwrap();
+        editor
+            .transact("Mouse", &[set(&["sensitivity"], json!(2))])
+            .unwrap();
+        assert_eq!(data(&editor)["preset"], "arena");
+
+        // Custom keeps the values; Reset to Preset is choosing the base again.
+        editor
+            .transact("Custom", &[set(&["preset"], json!("custom"))])
+            .unwrap();
+        assert_eq!(data(&editor)["movement"], arena["movement"]);
+        editor
+            .transact("Tune", &[set(&["jump", "gravity"], json!(30))])
+            .unwrap();
+        editor
+            .transact(
+                "Reset",
+                &[set(&["preset"], data(&editor)["basedOn"].clone())],
+            )
+            .unwrap();
+        assert_eq!(data(&editor)["jump"]["gravity"], 20.0);
+        assert_eq!(data(&editor)["preset"], "arena");
+
+        // One undo brings a whole preset back.
+        editor
+            .transact("Preset", &[set(&["preset"], json!("retro"))])
+            .unwrap();
+        assert_eq!(data(&editor)["jump"]["enabled"], false);
+        editor.undo();
+        assert_eq!(data(&editor)["jump"], arena["jump"]);
+        assert_eq!(data(&editor)["preset"], "arena");
+
+        // A preset that does not exist, and a value out of range, are refused.
+        assert!(
+            editor
+                .transact("Bad", &[set(&["preset"], json!("speedrun"))])
+                .is_err()
+        );
+        assert!(
+            editor
+                .transact("Bad", &[set(&["collision", "crouchHeight"], json!(5))])
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn the_controller_brings_its_own_capsule_and_motor() {
+        let s = scene();
+        let add = |scene: &SceneFile, component: &str| {
+            run(
+                scene,
+                SceneCommand::AddComponent {
+                    id: id(4),
+                    component: component.into(),
+                    value: None,
+                },
+            )
+        };
+        let (with_controller, _) = add(&s, "FirstPersonController").unwrap();
+        let object = with_controller.object(id(4)).unwrap();
+        assert!(!object.has::<ColliderData>(), "no second capsule");
+        for other in ["Collider", "CharacterMotor", "PlayerInput", "RigidBody"] {
+            let error = add(&with_controller, other).unwrap_err();
+            assert!(error.contains("cannot be on the same object"), "{error}");
+        }
+        // The camera it needs is asked for before the game starts.
+        let problems = catalog::broken_references(&with_controller);
+        assert_eq!(problems.len(), 1);
+        assert!(
+            problems[0].contains("First Person Controller"),
+            "{problems:?}"
+        );
     }
 }

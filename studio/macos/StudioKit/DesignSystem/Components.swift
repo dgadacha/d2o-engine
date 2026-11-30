@@ -27,10 +27,13 @@ public struct PanelHeader<Accessory: View>: View {
 /// One labelled value. The label column has a fixed width so that rows align.
 public struct PropertyRow<Value: View>: View {
     private let label: String
+    private let help: String?
     private let value: Value
 
-    public init(_ label: String, @ViewBuilder value: () -> Value) {
+    /// `help` is one sentence shown when the pointer rests on the label.
+    public init(_ label: String, help: String? = nil, @ViewBuilder value: () -> Value) {
         self.label = label
+        self.help = help
         self.value = value()
     }
 
@@ -42,7 +45,7 @@ public struct PropertyRow<Value: View>: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(width: 100, alignment: .leading)
-                .help(label)
+                .help(help.map { "\(label)\n\($0)" } ?? label)
             value
                 .font(DS.Font.body)
                 .frame(maxWidth: .infinity, alignment: .leading)

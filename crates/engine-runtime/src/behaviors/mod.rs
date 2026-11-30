@@ -11,6 +11,8 @@ pub mod motor;
 pub mod world;
 
 #[cfg(test)]
+mod controller_tests;
+#[cfg(test)]
 mod tests;
 
 use bevy::prelude::*;
@@ -20,7 +22,7 @@ use crate::scene::ObjectId;
 pub use first_person::FirstPersonCamera;
 pub use health::{DamageApplied, DamageRequest, Died, HealRequest, Healed, Health, ReviveRequest};
 pub use input::{ActionMap, LookInput, MoveIntent, PlayerInput, PointerCapture};
-pub use motor::{CharacterMotor, PhysicsPose};
+pub use motor::{CharacterMotor, MotorSettings, PhysicsPose};
 pub use world::{
     Checkpoint, EnteredKillZone, KillZone, ReachedCheckpoint, RespawnPoint, Respawned,
 };
@@ -67,11 +69,13 @@ pub fn live_values(world: &mut World) -> Value {
             );
         }
         if let Some(motor) = motor {
+            // Under the name of the component the motor comes from.
             components.insert(
-                "CharacterMotor".into(),
+                motor.source.into(),
                 json!({
                     "grounded": motor.is_grounded(),
                     "speed": (motor.ground_speed() * 100.0).round() / 100.0,
+                    "crouched": motor.is_crouched(),
                 }),
             );
         }

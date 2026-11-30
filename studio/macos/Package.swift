@@ -39,7 +39,8 @@ let package = Package(
         ),
         .testTarget(
             name: "EngineBridgeTests",
-            dependencies: ["EngineBridge"],
+            // StudioKit too: what the engine really sends must decode in Studio.
+            dependencies: ["EngineBridge", "StudioKit"],
             path: "Tests/EngineBridgeTests"
         ),
         .testTarget(

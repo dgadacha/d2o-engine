@@ -5,6 +5,7 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+pub use crate::first_person::FirstPersonControllerData;
 use crate::paths::validate_relative;
 
 /// A built-in component with a fixed name in the `components` map of an object.
@@ -464,6 +465,7 @@ pub fn validate_component(name: &str, value: &serde_json::Value) -> Result<(), S
         CharacterMotorData::NAME => check::<CharacterMotorData>(value),
         PlayerInputData::NAME => check::<PlayerInputData>(value),
         FirstPersonCameraData::NAME => check::<FirstPersonCameraData>(value),
+        FirstPersonControllerData::NAME => check::<FirstPersonControllerData>(value),
         KillZoneData::NAME => check::<KillZoneData>(value),
         CheckpointData::NAME => check::<CheckpointData>(value),
         TransformData::NAME => check::<TransformData>(value),

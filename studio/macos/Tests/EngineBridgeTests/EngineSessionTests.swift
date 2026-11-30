@@ -1,3 +1,4 @@
+import StudioKit
 import XCTest
 
 @testable import EngineBridge
@@ -134,8 +135,79 @@ final class EngineSessionTests: XCTestCase {
             names,
             [
                 "Transform", "MeshRenderer", "Camera", "DirectionalLight", "Collider", "RigidBody", "Health",
-                "CharacterMotor", "PlayerInput", "FirstPersonCamera", "KillZone", "Checkpoint",
+                "CharacterMotor", "PlayerInput", "FirstPersonCamera", "FirstPersonController", "KillZone",
+                "Checkpoint",
             ])
+    }
+
+    /// The catalog the engine really sends decodes, with the presets,
+    /// sections and computed values of the First Person Controller.
+    func testEngineCatalogDecodesWithPresetsAndSections() throws {
+        let catalog = try ComponentCatalog.decode(try EngineSession.catalogJSON())
+        XCTAssertEqual(catalog.version, ComponentCatalog.supportedVersion)
+        let controller = try XCTUnwrap(catalog.component("FirstPersonController"))
+        XCTAssertEqual(
+            controller.groups.map(\.section),
+            [nil, "Movement", "Jump & Gravity", "Camera", "Collision", "Advanced"])
+        XCTAssertEqual(controller.groups[0].fields.map(\.label), ["Preset", "Camera"])
+        guard case .choice(let options) = controller.fields[0].kind else { return XCTFail("a choice") }
+        XCTAssertEqual(options.map(\.value), ["tactical", "modern", "arena", "realistic", "retro", "custom"])
+        let presets = try XCTUnwrap(controller.presets)
+        XCTAssertEqual(presets.values.map(\.label), ["Tactical", "Modern", "Arena", "Realistic", "Retro"])
+        XCTAssertEqual(presets.custom, "custom")
+        // Modern by default: a jump of 0.76 m that lasts 0.55 s.
+        let values = controller.readouts.map { $0.value(in: controller.default) ?? -1 }
+        XCTAssertEqual(values[0], 0.756, accuracy: 0.001)
+        XCTAssertEqual(values[1], 0.55, accuracy: 0.001)
+        let sprintSpeed = try XCTUnwrap(controller.fields.first { $0.label == "Sprint Speed" })
+        XCTAssertEqual(sprintSpeed.enabledBy?.isMet(in: controller.default), true)
+        XCTAssertNotNil(controller.fields.first { $0.label == "Jump Velocity" }?.help)
+        // Components without sections are one ungrouped list, as before.
+        XCTAssertEqual(catalog.component("Health")?.groups.map(\.section), [nil])
+    }
+
+    /// Choosing a preset is one step of history, and changing a value by
+    /// hand turns it into Custom: both through the same door Studio uses.
+    func testPresetIsOneUndoStepAndAManualChangeIsCustom() throws {
+        let session = try EngineSession(projectRoot: try scratchProject())
+        defer { session.close() }
+        let cube = try id(named: "Cube", in: session)
+        func controller() throws -> [String: Any] {
+            let object = try XCTUnwrap(try objects(session).first { $0["name"] as? String == "Cube" })
+            return try XCTUnwrap((object["components"] as? [String: Any])?["FirstPersonController"] as? [String: Any])
+        }
+        func set(_ path: String, _ value: String, label: String) throws {
+            _ = try session.execute(
+                requestJSON:
+                    #"{"label":"\#(label)","commands":[{"type":"setProperty","id":"\#(cube)","component":"FirstPersonController","path":\#(path),"value":\#(value)}]}"#
+            )
+        }
+        // The cube has a collider or a body of its own: the controller brings its capsule.
+        for other in ["RigidBody", "Collider"] {
+            _ = try? session.execute(
+                requestJSON: #"{"label":"Remove","commands":[{"type":"removeComponent","id":"\#(cube)","component":"\#(other)"}]}"#)
+        }
+        _ = try session.execute(
+            requestJSON:
+                #"{"label":"Add","commands":[{"type":"addComponent","id":"\#(cube)","component":"FirstPersonController"}]}"#)
+        XCTAssertEqual(try controller()["preset"] as? String, "modern")
+
+        try set(#"["preset"]"#, #""arena""#, label: "Change Preset")
+        var movement = try XCTUnwrap(try controller()["movement"] as? [String: Any])
+        XCTAssertEqual(movement["walkSpeed"] as? Double, 8)
+        XCTAssertEqual(movement["model"] as? String, "arena")
+
+        try set(#"["movement","walkSpeed"]"#, "9", label: "Change Walk Speed")
+        XCTAssertEqual(try controller()["preset"] as? String, "custom")
+        XCTAssertEqual(try controller()["basedOn"] as? String, "arena")
+
+        XCTAssertTrue(try session.undo())
+        XCTAssertEqual(try controller()["preset"] as? String, "arena")
+        // One more undo brings the whole Modern preset back.
+        XCTAssertTrue(try session.undo())
+        movement = try XCTUnwrap(try controller()["movement"] as? [String: Any])
+        XCTAssertEqual(movement["walkSpeed"] as? Double, 5)
+        XCTAssertEqual(try controller()["preset"] as? String, "modern")
     }
 
     func testEditUndoRedoAndModifiedFlag() throws {

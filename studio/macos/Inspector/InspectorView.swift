@@ -116,8 +116,18 @@ private struct ComponentEditor: View {
                         }
                     }
                     Group {
-                        ForEach(info.fields) { field in
-                            FieldEditor(model: model, objects: objects, component: name, field: field, base: [])
+                        ForEach(info.groups) { group in
+                            if let section = group.section {
+                                // The first section is open: the others wait folded.
+                                FieldSection(title: section, startsOpen: section == info.groups.compactMap(\.section).first) {
+                                    fields(group.fields)
+                                    ForEach(info.readouts.filter { $0.section == section }) { readout in
+                                        ReadoutRow(readout: readout, objects: objects, component: name)
+                                    }
+                                }
+                            } else {
+                                fields(group.fields)
+                            }
                         }
                     }
                     .disabled(model.edit.isPlaying)
@@ -154,6 +164,18 @@ private struct ComponentEditor: View {
                     .accessibilityLabel("\(title) enabled")
                 }
                 Menu {
+                    if let presets = info?.presets,
+                        let base = SharedValue(objects.map { $0.components[name]?.value(at: [presets.baseField])?.string }).value
+                    {
+                        // Back to the values of the preset the settings started from.
+                        let current = SharedValue(objects.map { $0.components[name]?.value(at: [presets.field])?.string }).value
+                        Button("Reset to \(presets.label(base))") {
+                            model.setProperty(
+                                component: name, path: [presets.field], value: .string(base),
+                                label: "Reset to \(presets.label(base))", on: objects.map(\.id))
+                        }
+                        .disabled(current == base)
+                    }
                     if info != nil {
                         Button("Reset to Defaults") { model.resetComponent(name, on: objects.map(\.id)) }
                     }
@@ -172,6 +194,61 @@ private struct ComponentEditor: View {
         .padding(.horizontal, DS.Space.m)
         .padding(.vertical, DS.Space.s)
         .help(info?.description ?? "")
+    }
+}
+
+extension ComponentEditor {
+    @ViewBuilder
+    fileprivate func fields(_ fields: [FieldInfo]) -> some View {
+        ForEach(fields) { field in
+            // A property of a feature that is off is dimmed and keeps its value.
+            let matters = field.enabledBy.map { rule in objects.contains { rule.isMet(in: $0.components[name]) } } ?? true
+            FieldEditor(model: model, objects: objects, component: name, field: field, base: [])
+                .disabled(!matters)
+                .opacity(matters ? 1 : 0.45)
+        }
+    }
+}
+
+/// A named group of properties inside a component, folded or not.
+private struct FieldSection<Content: View>: View {
+    let title: String
+    @State private var isExpanded: Bool
+    private let content: Content
+
+    init(title: String, startsOpen: Bool, @ViewBuilder content: () -> Content) {
+        self.title = title
+        _isExpanded = State(initialValue: startsOpen)
+        self.content = content()
+    }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $isExpanded) {
+            VStack(alignment: .leading, spacing: 2) { content }
+                .padding(.top, DS.Space.xs)
+        } label: {
+            Text(title)
+                .font(DS.Font.body.weight(.semibold))
+                .foregroundStyle(DS.Color.textSecondary.color)
+        }
+        .padding(.top, DS.Space.xs)
+        .accessibilityLabel("\(title) section")
+    }
+}
+
+/// A value computed from the properties above it, read-only.
+private struct ReadoutRow: View {
+    let readout: ReadoutInfo
+    let objects: [SceneObject]
+    let component: String
+
+    var body: some View {
+        let value = SharedValue(objects.map { readout.value(in: $0.components[component]) })
+        PropertyRow(readout.label, help: readout.help) {
+            Text(value.value.map { "\(DS.formatNumber(($0 * 100).rounded() / 100)) \(readout.unit)" } ?? "—")
+                .monospacedDigit()
+                .foregroundStyle(DS.Color.textSecondary.color)
+        }
     }
 }
 
@@ -204,20 +281,20 @@ private struct FieldEditor: View {
     var body: some View {
         switch field.kind {
         case .number(let unit, let minimum):
-            PropertyRow(field.label) {
+            PropertyRow(field.label, help: field.help) {
                 NumericField(field.label, value: shared().value?.number, unit: unit, rule: NumberRule(minimum: minimum)) {
                     set([], .number($0))
                 }
             }
-        case .angle:
-            PropertyRow(field.label) {
+        case .angle(let minimum):
+            PropertyRow(field.label, help: field.help) {
                 NumericField(
-                    field.label, value: shared().value?.number.map { $0 * 180 / .pi }, unit: "°",
-                    rule: NumberRule(minimum: 0.001)
+                    field.label, value: shared().value?.number.map { rounded($0 * 180 / .pi) }, unit: "°",
+                    rule: NumberRule(minimum: minimum ?? 0.001)
                 ) { set([], .number($0 * .pi / 180)) }
             }
         case .vector3(let unit):
-            PropertyRow(field.label) {
+            PropertyRow(field.label, help: field.help) {
                 Vector3Field(
                     field.label, values: (0..<3).map { shared(["\($0)"]).value?.number }, unit: unit
                 ) { axis, value in set(["\(axis)"], .number(value)) }
@@ -226,21 +303,21 @@ private struct FieldEditor: View {
             // The file stores a quaternion: the angles shown are computed from
             // it, and the engine applies a change of one angle to it.
             let angles = objects.map { $0.transform.rotationDegrees }
-            PropertyRow(field.label) {
+            PropertyRow(field.label, help: field.help) {
                 Vector3Field(
                     field.label, values: (0..<3).map { axis in SharedValue(angles.map { Optional(rounded($0[axis])) }).value },
                     unit: "°"
                 ) { axis, value in set(["\(axis)"], .number(value)) }
             }
         case .color(let alpha):
-            PropertyRow(field.label) {
+            PropertyRow(field.label, help: field.help) {
                 ColorField(label: field.label, components: shared().value?.numbers, alpha: alpha) { components in
                     set([], .array(components.map { .number($0) }))
                 }
             }
         case .bool:
             let value = shared()
-            PropertyRow(field.label) {
+            PropertyRow(field.label, help: field.help) {
                 Toggle(field.label, isOn: Binding(get: { value.value?.bool ?? false }, set: { set([], .bool($0)) }))
                     .labelsHidden()
                     .toggleStyle(.checkbox)
@@ -248,7 +325,7 @@ private struct FieldEditor: View {
             }
         case .choice(let options):
             let current = shared().value?.string
-            PropertyRow(field.label) {
+            PropertyRow(field.label, help: field.help) {
                 Picker(field.label, selection: Binding(get: { current ?? "" }, set: { set([], .string($0)) })) {
                     if current == nil { Text("—").tag("") }
                     ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
@@ -259,7 +336,7 @@ private struct FieldEditor: View {
             MeshField(model: model, label: field.label, value: shared().value, primitives: primitives) { set([], $0) }
         case .variant(let options):
             let key = SharedValue(values(at: path).map { $0?.object?.keys.first }).value
-            PropertyRow(field.label) {
+            PropertyRow(field.label, help: field.help) {
                 Picker(
                     field.label,
                     selection: Binding(
@@ -287,7 +364,7 @@ private struct FieldEditor: View {
                 excluded: Set(objects.map(\.id))
             ) { set([], $0) }
         case .unknown:
-            PropertyRow(field.label) { Text(shared().value?.display ?? "—").textSelection(.enabled) }
+            PropertyRow(field.label, help: field.help) { Text(shared().value?.display ?? "—").textSelection(.enabled) }
         }
     }
 

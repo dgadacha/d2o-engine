@@ -8,14 +8,16 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
+use engine_core::components::ComponentData as _;
 use engine_core::components::{
     BodyKind, CameraData, CharacterMotorData, CheckpointData, ColliderData, ColliderShape,
-    DirectionalLightData, FirstPersonCameraData, HealthData, KillZoneData, MeshRendererData,
-    MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData, TransformData,
+    DirectionalLightData, FirstPersonCameraData, FirstPersonControllerData, HealthData,
+    KillZoneData, MeshRendererData, MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData,
+    TransformData,
 };
 use engine_core::scene::describe;
 
-use crate::behaviors::motor::controller_bundle;
+use crate::behaviors::motor::{MotorSettings, controller_bundle};
 use crate::behaviors::world::trigger_bundle;
 use crate::behaviors::{
     CharacterMotor, Checkpoint, FirstPersonCamera, Health, KillZone, PlayerInput, RespawnPoint,
@@ -242,13 +244,53 @@ pub fn spawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
             world.entity_mut(entity).insert(Health::new(&health));
         }
         // The motor owns the body of its object: a Rigid Body next to it is ignored.
-        let motor = object.enabled_component::<CharacterMotorData>();
+        let controller = object.enabled_component::<FirstPersonControllerData>();
+        let motor = object
+            .enabled_component::<CharacterMotorData>()
+            .filter(|_| controller.is_none());
+        let start = to_transform(&transform_of(object));
+        if let Some(controller) = &controller {
+            // One component for the whole character: its capsule, its motor,
+            // the player's keys and the camera it is given.
+            let shape = ColliderShape::Capsule {
+                radius: controller.collision.radius,
+                height: controller.collision.height,
+            };
+            let mut player = world.entity_mut(entity);
+            player.insert((
+                to_collider(shape),
+                CharacterMotor::new(
+                    MotorSettings::from(controller),
+                    FirstPersonControllerData::NAME,
+                ),
+                controller_bundle(
+                    controller.collision.step_height,
+                    controller.collision.slope_limit,
+                ),
+                RespawnPoint {
+                    position: start.translation,
+                    rotation: start.rotation,
+                },
+                PlayerInput,
+            ));
+            if !active {
+                player.insert((RigidBodyDisabled, ColliderDisabled));
+            }
+            let camera = controller
+                .camera
+                .and_then(|id| world.resource::<ObjectIndex>().get(id));
+            if let Some(camera) = camera {
+                let yaw = start.rotation.to_euler(EulerRot::YXZ).0;
+                world
+                    .entity_mut(camera)
+                    .insert(FirstPersonCamera::of_controller(controller, entity, yaw));
+            }
+        }
         if let Some(motor) = &motor {
             let mut entity = world.entity_mut(entity);
-            let start = to_transform(&transform_of(object));
             entity.insert((
-                CharacterMotor::new(motor),
-                controller_bundle(motor),
+                CharacterMotor::new(MotorSettings::from(motor), CharacterMotorData::NAME),
+                controller_bundle(motor.step_height, motor.slope_limit),
                 // Until a checkpoint is reached, it comes back where the scene puts it.
                 RespawnPoint {
                     position: start.translation,
@@ -297,6 +339,7 @@ pub fn spawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
                 .insert(FirstPersonCamera::new(&view, target, feet, yaw));
         }
         if motor.is_none()
+            && controller.is_none()
             && let Some(body) = object.component::<RigidBodyData>()
         {
             let mut entity = world.entity_mut(entity);

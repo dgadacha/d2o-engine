@@ -11,6 +11,7 @@ running it again gives the same files.
 import json
 import math
 import pathlib
+import subprocess
 import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent / "templates"
@@ -21,6 +22,16 @@ WALL = [0.84, 0.85, 0.86, 1]
 ACCENT = [1, 0.4, 0.2, 1]
 PLAYER = [0.2, 0.45, 0.9, 1]
 SUN = {"position": [4, 8, 3], "rotation": [-0.43359, 0.391152, 0.216795, 0.782304]}
+
+
+def default_of(component):
+    """Default data of a built-in component, asked from the engine so that
+    no value of a preset is written twice."""
+    catalog = subprocess.run(
+        ["cargo", "run", "--quiet", "-p", "engine-core", "--example", "catalog"],
+        cwd=ROOT.parent, check=True, capture_output=True, text=True,
+    ).stdout
+    return next(c["default"] for c in json.loads(catalog)["components"] if c["name"] == component)
 
 
 def oid(template, name):
@@ -86,7 +97,6 @@ def write(template, objects):
 
 def first_person():
     t = "first-person"
-    jump_speed = round(math.sqrt(2 * 9.81 * 1.0), 3)  # 1 m high
     objects = [
         obj(t, "Sun", SUN["position"], {"DirectionalLight": {"color": [1, 1, 1], "illuminance": 10000, "shadows": True}}, rotation=SUN["rotation"]),
         box(t, "Floor", [0, -0.1, 0], [24, 0.2, 24], FLOOR),
@@ -105,24 +115,19 @@ def first_person():
         box(t, "Low Wall", [-5, 0.3, 1.5], [4, 0.6, 0.5], ACCENT),
         box(t, "Crate", [-3, 0.5, -7], [1, 1, 1], ACCENT),
         box(t, "Crate Tall", [4, 1, -8], [1.5, 2, 1.5], ACCENT),
+        # A passage 1.4 m high: too low to walk through, high enough crouched.
+        box(t, "Tunnel Roof", [-10, 1.55, 7], [3.4, 0.3, 4], ACCENT),
+        box(t, "Tunnel Wall West", [-11.6, 0.7, 7], [0.2, 1.4, 4], ACCENT),
+        box(t, "Tunnel Wall East", [-8.4, 0.7, 7], [0.2, 1.4, 4], ACCENT),
         kill_zone(t),
-        obj(
-            t, "Player", [0, 0.95, 10.5],
-            {
-                "Collider": {"shape": {"capsule": {"radius": 0.35, "height": 1.8}}},
-                "CharacterMotor": {"speed": 4, "sprintSpeed": 7, "jumpSpeed": jump_speed},
-                "PlayerInput": {},
-            },
-        ),
+        # The whole character is one component, with the engine's defaults:
+        # the Modern preset. Only the camera is ours.
+        obj(t, "Player", [0, 0.95, 10.5], {"FirstPersonController": {**default_of("FirstPersonController"), "camera": oid(t, "Camera")}}),
         # What the player looks like from outside: its shadow, and in the editor.
-        obj(t, "Body", [0, 0, 0], {"MeshRenderer": {"mesh": {"primitive": "capsule"}, "color": PLAYER}}, parent="Player", scale=[1.4, 1.8, 1.4]),
-        obj(
-            t, "Camera", [0, 1.7, 10.5],
-            {
-                "Camera": {"fovY": round(math.radians(70), 6), "near": 0.1, "far": 500},
-                "FirstPersonCamera": {"target": oid(t, "Player"), "eyeHeight": 1.65},
-            },
-        ),
+        obj(t, "Body", [0, 0, 0], {"MeshRenderer": {"mesh": {"primitive": "capsule"}, "color": PLAYER}}, parent="Player", scale=[1.2, 1.8, 1.2]),
+        # The controller sets the field of view while the game runs; this one
+        # is what the editor shows, kept the same.
+        obj(t, "Camera", [0, 1.7, 10.5], {"Camera": {"fovY": round(math.radians(65), 6), "near": 0.1, "far": 500}}),
     ]
     write(t, objects)
 

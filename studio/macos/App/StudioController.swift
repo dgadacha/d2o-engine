@@ -287,7 +287,11 @@ final class StudioController {
         guard openProject(at: url, changesAlreadySettled: true) else { return }
         // Start on the player when the template has one: it is what the user
         // will want to look at and tune first.
-        if let player = model.snapshot?.scene.objects.first(where: { $0.components["PlayerInput"] != nil }) {
+        // The object the player drives, whichever component makes it so.
+        let drivers = ["FirstPersonController", "PlayerInput"]
+        if let player = model.snapshot?.scene.objects.first(where: { object in
+            drivers.contains { object.components[$0] != nil }
+        }) {
             model.select(ordered: [player.id])
             model.focusSelection()
         }
