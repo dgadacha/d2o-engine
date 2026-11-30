@@ -13,3 +13,7 @@ Un objet qu'un personnage ramasse en le touchant. Son collider devient un décle
 - Ce qu'il rapporte se règle dans la [liaison](links.md) : On Collected → Score ▸ Add.
 
 Limites : tout personnage le ramasse (pas de masque de cible) ; il ne réapparaît pas.
+
+## Affects
+
+La propriété **Affects** (`affects`) dit à quels personnages il réagit : Anything (défaut), Player ou Enemy. Elle compare avec la couche (**Layer**) du Collider du personnage. Un First Person Controller est toujours sur la couche Player.

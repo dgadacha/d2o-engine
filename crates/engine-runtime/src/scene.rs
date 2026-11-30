@@ -11,18 +11,19 @@ use bevy_rapier3d::prelude::*;
 use engine_core::components::ComponentData as _;
 use engine_core::components::{
     AimControllerData, BindingsData, BodyKind, CameraData, CharacterMotorData, CheckpointData,
-    CollectibleData, ColliderData, ColliderShape, DirectionalLightData, FirstPersonCameraData,
-    FirstPersonControllerData, HealthData, KillZoneData, MeshRendererData, MeshSource,
-    PlayerInputData, PrimitiveShape, RigidBodyData, ScoreData, ThirdPersonCameraData, TimerData,
-    TopDownCameraData, TransformData,
+    CollectibleData, ColliderData, ColliderShape, DeathActionData, DirectionalLightData,
+    FirstPersonCameraData, FirstPersonControllerData, HealthData, InteractableData, KillZoneData,
+    MeshRendererData, MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData, ScoreData,
+    ThirdPersonCameraData, TimerData, TopDownCameraData, TransformData,
 };
 use engine_core::scene::describe;
 
 use crate::behaviors::motor::{MotorSettings, controller_bundle};
 use crate::behaviors::world::trigger_bundle;
 use crate::behaviors::{
-    AimController, Bindings, CharacterMotor, Checkpoint, Collectible, FirstPersonCamera, GameTimer,
-    Health, KillZone, PlayerInput, RespawnPoint, Score, ThirdPersonCamera, TopDownCamera,
+    AimController, Bindings, CharacterMotor, Checkpoint, Collectible, DeathAction,
+    FirstPersonCamera, GameTimer, Health, Interactable, KillZone, Layer, PlayerInput, RespawnPoint,
+    Score, ThirdPersonCamera, TopDownCamera,
 };
 use engine_core::{ProjectFile, SceneFile, Uuid, io};
 
@@ -233,7 +234,7 @@ pub fn spawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
         }
         if let Some(collider) = object.component::<ColliderData>() {
             let mut entity = world.entity_mut(entity);
-            entity.insert(to_collider(collider.shape));
+            entity.insert((to_collider(collider.shape), Layer(collider.layer)));
             if collider.sensor {
                 entity.insert(Sensor);
             }
@@ -261,6 +262,8 @@ pub fn spawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
             let mut player = world.entity_mut(entity);
             player.insert((
                 to_collider(shape),
+                // The player's own character.
+                Layer(engine_core::components::CollisionLayer::Player),
                 CharacterMotor::new(
                     MotorSettings::from(controller),
                     FirstPersonControllerData::NAME,
@@ -316,11 +319,30 @@ pub fn spawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
                 world
                     .entity_mut(entity)
                     .insert((Collectible::new(&item), trigger_bundle()));
-            } else if object.enabled_component::<CheckpointData>().is_some() {
-                world
-                    .entity_mut(entity)
-                    .insert((Checkpoint, trigger_bundle()));
+            } else if let Some(checkpoint) = object.enabled_component::<CheckpointData>() {
+                world.entity_mut(entity).insert((
+                    Checkpoint {
+                        affects: checkpoint.affects,
+                    },
+                    trigger_bundle(),
+                ));
             }
+        }
+        if let Some(item) = object.enabled_component::<InteractableData>() {
+            let mut entity = world.entity_mut(entity);
+            entity.insert(Interactable::new(&item));
+            // Walked into: its collider is a trigger, like a zone.
+            if item.mode == engine_core::components::InteractMode::Trigger
+                && object.has::<ColliderData>()
+            {
+                entity.insert(trigger_bundle());
+            }
+        }
+        if let Some(death) = object.enabled_component::<DeathActionData>() {
+            let start = to_transform(&transform_of(object));
+            world
+                .entity_mut(entity)
+                .insert(DeathAction::new(&death, start));
         }
         if let Some(view) = object.enabled_component::<FirstPersonCameraData>() {
             // The eye height is measured from the feet of the target: half

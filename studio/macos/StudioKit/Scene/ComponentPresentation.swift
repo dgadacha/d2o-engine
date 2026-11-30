@@ -39,6 +39,8 @@ public enum ComponentPresentation {
         case "Score": "number.circle"
         case "Collectible": "star.circle"
         case "Timer": "timer"
+        case "DeathAction": "xmark.circle"
+        case "Interactable": "hand.tap"
         case "PlayerInput": "keyboard"
         case "FirstPersonCamera": "eye"
         case "KillZone": "xmark.octagon"

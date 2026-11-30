@@ -284,6 +284,7 @@ mod tests {
             .with(&ColliderData {
                 shape: ColliderShape::Box { size: [1.0; 3] },
                 sensor: false,
+                layer: Default::default(),
             })
             .with(&RigidBodyData {
                 kind: BodyKind::Dynamic,

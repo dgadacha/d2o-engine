@@ -273,11 +273,12 @@ private struct EventsSection: View {
 }
 
 /// Chooses an object, then one of the actions of its behaviors.
-private struct AddLinkMenu: View {
+private struct ActionPicker<Label: View>: View {
     @ObservedObject var model: StudioModel
+    /// The object that holds the link, marked in the list.
     let object: SceneObject
-    let source: ComponentInfo
-    let event: SignalInfo
+    let onPick: (SceneObject, ComponentInfo, SignalInfo) -> Void
+    @ViewBuilder let label: () -> Label
 
     var body: some View {
         // Only the objects that can be asked to do something.
@@ -290,23 +291,35 @@ private struct AddLinkMenu: View {
                 Menu(target.id == object.id ? "\(target.name) (this object)" : target.name) {
                     ForEach(model.catalog.actions(of: target), id: \.action.id) { item in
                         Button("\(item.component.title): \(item.action.label)") {
-                            model.perform(
-                                "Link \(event.label)",
-                                [
-                                    .addBinding(
-                                        object.id,
-                                        .new(from: source.name, event: event.id, to: target.id, component: item.component, action: item.action))
-                                ])
+                            onPick(target, item.component, item.action)
                         }
                         .help(item.action.description)
                     }
                 }
             }
         } label: {
-            Image(systemName: "plus.circle")
+            label()
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
+    }
+}
+
+/// The "+" of an event: adds a link to an action.
+private struct AddLinkMenu: View {
+    @ObservedObject var model: StudioModel
+    let object: SceneObject
+    let source: ComponentInfo
+    let event: SignalInfo
+
+    var body: some View {
+        ActionPicker(model: model, object: object) { target, component, action in
+            model.perform(
+                "Link \(event.label)",
+                [.addBinding(object.id, .new(from: source.name, event: event.id, to: target.id, component: component, action: action))])
+        } label: {
+            Image(systemName: "plus.circle")
+        }
         .fixedSize()
         .help("Add an action to run when this happens")
         .accessibilityLabel("Add an action to \(event.label)")
@@ -331,10 +344,20 @@ private struct LinkRow: View {
                 Image(systemName: problem == nil ? "arrow.turn.down.right" : "exclamationmark.triangle.fill")
                     .foregroundStyle(problem == nil ? DS.Color.textSecondary.color : .yellow)
                     .accessibilityLabel(problem == nil ? "Runs" : "Will not run")
-                Text(model.catalog.describe(binding, in: model.snapshot))
-                    .font(DS.Font.body)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                // The link itself is a menu: choosing another action replaces
+                // this one in place, in one step.
+                ActionPicker(model: model, object: object) { target, component, action in
+                    model.setProperty(
+                        component: container, path: ["links", "\(link.index)"],
+                        value: binding.retargeted(to: target.id, component: component, action: action).json,
+                        label: "Change Link", on: [object.id])
+                } label: {
+                    Text(model.catalog.describe(binding, in: model.snapshot))
+                        .font(DS.Font.body)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .accessibilityLabel("Change what \(model.catalog.describe(binding, in: model.snapshot)) asks")
                 Spacer(minLength: 0)
                 Button {
                     model.perform("Remove Link", [.removeBinding(object.id, index: link.index)])

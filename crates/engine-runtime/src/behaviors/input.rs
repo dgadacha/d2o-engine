@@ -23,6 +23,7 @@ pub struct ActionMap {
     pub jump: Vec<KeyCode>,
     pub sprint: Vec<KeyCode>,
     pub crouch: Vec<KeyCode>,
+    pub interact: Vec<KeyCode>,
 }
 
 impl Default for ActionMap {
@@ -35,6 +36,7 @@ impl Default for ActionMap {
             jump: vec![KeyCode::Space],
             sprint: vec![KeyCode::ShiftLeft, KeyCode::ShiftRight],
             crouch: vec![KeyCode::KeyC, KeyCode::ControlLeft, KeyCode::ControlRight],
+            interact: vec![KeyCode::KeyE],
         }
     }
 }
@@ -56,6 +58,9 @@ pub struct MoveIntent {
     pub jump_pressed: bool,
     /// The jump key is down.
     pub jump_held: bool,
+    /// The interact key went down. Kept until a physics step has seen it,
+    /// like a jump press; what uses it clears it.
+    pub interact_pressed: bool,
 }
 
 /// Marks an object driven by the player.
@@ -229,6 +234,9 @@ fn read_player_input(
         intent.jump_held = held;
         if jump {
             intent.jump_pressed = true;
+        }
+        if keys.any_just_pressed(map.interact.iter().copied()) {
+            intent.interact_pressed = true;
         }
     }
 }

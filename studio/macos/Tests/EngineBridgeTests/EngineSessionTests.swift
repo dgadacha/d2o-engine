@@ -136,7 +136,8 @@ final class EngineSessionTests: XCTestCase {
             [
                 "Transform", "MeshRenderer", "Camera", "DirectionalLight", "Collider", "RigidBody", "Health",
                 "CharacterMotor", "PlayerInput", "FirstPersonCamera", "FirstPersonController", "ThirdPersonCamera",
-                "TopDownCamera", "AimController", "Score", "Collectible", "Timer", "KillZone",
+                "TopDownCamera", "AimController", "Score", "Collectible", "Timer", "DeathAction",
+                "Interactable", "KillZone",
                 "Checkpoint",
             ])
     }
@@ -198,6 +199,24 @@ final class EngineSessionTests: XCTestCase {
 
         // The amount is edited like any property.
         try run("Change Amount", [.setProperty(cube.id, component: container, path: ["links", "0", "parameters", "amount"], value: .number(5))])
+        links = try XCTUnwrap(try snapshot().object(cube.id)).bindings(in: container)
+        XCTAssertEqual(links[0].binding.parameters["amount"], .number(5))
+
+        // Another action of the same target, in place: the amount is dropped
+        // with the parameter, and one Undo brings the old link back whole.
+        let reset = links[0].binding.retargeted(to: ground.id, component: offered[1].component, action: offered[1].action)
+        try run("Change Link", [.setProperty(cube.id, component: container, path: ["links", "0"], value: reset.json)])
+        links = try XCTUnwrap(try snapshot().object(cube.id)).bindings(in: container)
+        XCTAssertEqual(links.map(\.binding), [reset])
+        XCTAssertEqual(links[0].binding.action, "reset")
+        XCTAssertEqual(links[0].binding.parameters, [:])
+        XCTAssertEqual(try snapshot().bindingProblems, [])
+        // The same action again keeps the amount typed.
+        XCTAssertEqual(
+            EventLink(component: "Timer", event: "finished", target: ground.id, targetComponent: "Score", action: "add", parameters: ["amount": .number(5)])
+                .retargeted(to: cube.id, component: offered[0].component, action: offered[0].action).parameters,
+            ["amount": .number(5)])
+        XCTAssertTrue(try session.undo())
         links = try XCTUnwrap(try snapshot().object(cube.id)).bindings(in: container)
         XCTAssertEqual(links[0].binding.parameters["amount"], .number(5))
 

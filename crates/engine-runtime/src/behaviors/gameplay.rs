@@ -3,10 +3,14 @@
 
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
-use engine_core::components::{CollectibleData, ScoreData, TimerData, TimerMode};
+use engine_core::components::{
+    Affects, CollectibleData, InteractMode, InteractableData, ScoreData, TimerData, TimerMode,
+};
 
 use super::bindings::{ActionRequest, BehaviorEvent};
+use super::input::{MoveIntent, PlayerInput};
 use super::motor::CharacterMotor;
+use super::world::{Layer, concerns};
 
 /// The furthest a score goes, either way.
 pub const SCORE_LIMIT: i64 = 999_999_999;
@@ -44,6 +48,7 @@ impl Score {
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Collectible {
     pub consume: bool,
+    pub affects: Affects,
     collected: bool,
 }
 
@@ -51,6 +56,7 @@ impl Collectible {
     pub fn new(data: &CollectibleData) -> Self {
         Self {
             consume: data.consume,
+            affects: data.affects,
             collected: false,
         }
     }
@@ -99,6 +105,22 @@ impl GameTimer {
     }
 }
 
+/// Runtime state of the `Interactable` component.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Interactable {
+    pub mode: InteractMode,
+    pub range: f32,
+}
+
+impl Interactable {
+    pub fn new(data: &InteractableData) -> Self {
+        Self {
+            mode: data.mode,
+            range: data.range,
+        }
+    }
+}
+
 pub struct GameplayPlugin;
 
 impl Plugin for GameplayPlugin {
@@ -110,6 +132,8 @@ impl Plugin for GameplayPlugin {
                 run_timers,
                 // After the physics step that detected the contact.
                 collect.after(PhysicsSet::Writeback),
+                press_interactables,
+                walk_into_interactables.after(PhysicsSet::Writeback),
             ),
         );
     }
@@ -202,7 +226,7 @@ fn collect(
     mut commands: Commands,
     mut collisions: MessageReader<CollisionEvent>,
     mut collectibles: Query<&mut Collectible>,
-    characters: Query<(), With<CharacterMotor>>,
+    characters: Query<Option<&Layer>, With<CharacterMotor>>,
     mut events: MessageWriter<BehaviorEvent>,
 ) {
     for event in collisions.read() {
@@ -210,13 +234,13 @@ fn collect(
             continue;
         };
         for (item, other) in [(a, b), (b, a)] {
-            if !characters.contains(other) {
+            let Ok(layer) = characters.get(other) else {
                 continue;
-            }
+            };
             let Ok(mut collectible) = collectibles.get_mut(item) else {
                 continue;
             };
-            if collectible.collected {
+            if collectible.collected || !concerns(collectible.affects, layer) {
                 continue;
             }
             collectible.collected = true;
@@ -231,6 +255,66 @@ fn collect(
                 commands
                     .entity(item)
                     .insert((Visibility::Hidden, ColliderDisabled));
+            }
+        }
+    }
+}
+
+/// The player pressed the interact key: the nearest thing within its own
+/// range is used. One press uses one thing.
+fn press_interactables(
+    mut players: Query<(&GlobalTransform, &mut MoveIntent), With<PlayerInput>>,
+    interactables: Query<(Entity, &GlobalTransform, &Interactable)>,
+    mut events: MessageWriter<BehaviorEvent>,
+) {
+    for (place, mut intent) in &mut players {
+        if !std::mem::take(&mut intent.interact_pressed) {
+            continue;
+        }
+        let nearest = interactables
+            .iter()
+            .filter(|(_, _, item)| item.mode == InteractMode::Press)
+            .map(|(entity, at, item)| {
+                (
+                    entity,
+                    at.translation().distance(place.translation()),
+                    item.range,
+                )
+            })
+            .filter(|(_, distance, range)| distance <= range)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((entity, ..)) = nearest {
+            events.write(BehaviorEvent {
+                source: entity,
+                component: "Interactable",
+                event: "interacted",
+            });
+        }
+    }
+}
+
+/// A character walked into an interactable in Trigger mode: every entry counts.
+fn walk_into_interactables(
+    mut collisions: MessageReader<CollisionEvent>,
+    interactables: Query<&Interactable>,
+    characters: Query<(), With<CharacterMotor>>,
+    mut events: MessageWriter<BehaviorEvent>,
+) {
+    for event in collisions.read() {
+        let CollisionEvent::Started(a, b, _) = *event else {
+            continue;
+        };
+        for (item, other) in [(a, b), (b, a)] {
+            if characters.contains(other)
+                && interactables
+                    .get(item)
+                    .is_ok_and(|item| item.mode == InteractMode::Trigger)
+            {
+                events.write(BehaviorEvent {
+                    source: item,
+                    component: "Interactable",
+                    event: "interacted",
+                });
             }
         }
     }

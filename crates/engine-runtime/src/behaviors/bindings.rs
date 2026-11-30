@@ -112,6 +112,8 @@ pub const EVENTS: &[(&str, &str)] = &[
     ("Score", "changed"),
     ("Collectible", "collected"),
     ("Timer", "finished"),
+    ("DeathAction", "executed"),
+    ("Interactable", "interacted"),
 ];
 
 /// Every action a behavior really runs, as (component, action).
@@ -125,6 +127,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("Timer", "start"),
     ("Timer", "stop"),
     ("Timer", "reset"),
+    ("DeathAction", "execute"),
 ];
 
 pub struct BindingsPlugin;

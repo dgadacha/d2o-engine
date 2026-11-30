@@ -39,6 +39,26 @@ public struct EventLink: Codable, Equatable, Sendable {
             parameters: value.value(at: ["parameters"])?.object ?? [:])
     }
 
+    /// The link as scene data, to replace one in place.
+    public var json: JSONValue {
+        .object([
+            "component": .string(component), "event": .string(event),
+            "target": target.map { .string($0.uuidString.lowercased()) } ?? .null,
+            "targetComponent": .string(targetComponent), "action": .string(action),
+            "parameters": .object(parameters),
+        ])
+    }
+
+    /// The same event asking another action. Parameters the new action also
+    /// has keep their value; the others start at 1.
+    public func retargeted(to target: UUID, component: ComponentInfo, action: SignalInfo) -> EventLink {
+        var next = EventLink.new(from: self.component, event: event, to: target, component: component, action: action)
+        for name in next.parameters.keys {
+            if let kept = parameters[name] { next.parameters[name] = kept }
+        }
+        return next
+    }
+
     /// A new link to `action` of `component`, each parameter starting at 1.
     public static func new(
         from source: String, event: String, to target: UUID, component: ComponentInfo, action: SignalInfo

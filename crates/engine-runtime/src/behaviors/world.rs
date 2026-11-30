@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
-use engine_core::components::{KillZoneData, KillZoneMode};
+use engine_core::components::{Affects, CollisionLayer, KillZoneData, KillZoneMode};
 
 use super::health::{DamageRequest, Health};
 use super::motor::{CharacterMotor, PhysicsPose};
@@ -20,17 +20,32 @@ pub struct RespawnPoint {
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KillZone {
     pub mode: KillZoneMode,
+    pub affects: Affects,
 }
 
 impl KillZone {
     pub fn new(data: &KillZoneData) -> Self {
-        Self { mode: data.mode }
+        Self {
+            mode: data.mode,
+            affects: data.affects,
+        }
     }
 }
 
-/// Marks a checkpoint volume.
+/// A checkpoint volume.
 #[derive(Component, Debug, Clone, Copy, Default)]
-pub struct Checkpoint;
+pub struct Checkpoint {
+    pub affects: Affects,
+}
+
+/// What kind of thing an object is, for the triggers that only react to some.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Layer(pub CollisionLayer);
+
+/// Whether a trigger that affects `affects` reacts to something on this layer.
+pub fn concerns(affects: Affects, layer: Option<&Layer>) -> bool {
+    affects.includes(layer.map_or(CollisionLayer::Default, |layer| layer.0))
+}
 
 /// What a zone or a checkpoint needs from the physics engine: to be crossed,
 /// and to report who enters.
@@ -88,13 +103,14 @@ pub fn respawn(
 fn handle_triggers(
     mut collisions: MessageReader<CollisionEvent>,
     zones: Query<&KillZone>,
-    checkpoints: Query<&GlobalTransform, With<Checkpoint>>,
+    checkpoints: Query<(&GlobalTransform, &Checkpoint)>,
     mut characters: Query<(
         &mut Transform,
         &mut CharacterMotor,
         &mut PhysicsPose,
         &mut RespawnPoint,
         Option<&Health>,
+        Option<&Layer>,
     )>,
     mut damage: MessageWriter<DamageRequest>,
     mut entered: MessageWriter<EnteredKillZone>,
@@ -107,12 +123,15 @@ fn handle_triggers(
         };
         // The pair comes in either order.
         for (trigger, other) in [(a, b), (b, a)] {
-            let Ok((mut transform, mut motor, mut pose, mut point, health)) =
+            let Ok((mut transform, mut motor, mut pose, mut point, health, layer)) =
                 characters.get_mut(other)
             else {
                 continue;
             };
-            if let Ok(place) = checkpoints.get(trigger) {
+            if let Ok((place, checkpoint)) = checkpoints.get(trigger) {
+                if !concerns(checkpoint.affects, layer) {
+                    continue;
+                }
                 let (_, rotation, position) = place.to_scale_rotation_translation();
                 let next = RespawnPoint { position, rotation };
                 if *point != next {
@@ -123,6 +142,9 @@ fn handle_triggers(
                     });
                 }
             } else if let Ok(zone) = zones.get(trigger) {
+                if !concerns(zone.affects, layer) {
+                    continue;
+                }
                 entered.write(EnteredKillZone {
                     zone: trigger,
                     character: other,

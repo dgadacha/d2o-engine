@@ -92,6 +92,8 @@ Des composants de gameplay génériques, ajoutés par **Add Component** et régl
 | [Score](docs/behaviors/score.md) | Un nombre entier qui compte : points, pièces |
 | [Collectible](docs/behaviors/collectible.md) | Objet ramassé une fois par un personnage qui le touche |
 | [Timer](docs/behaviors/timer.md) | Compte le temps de jeu et annonce sa fin une fois |
+| [Death Action](docs/behaviors/death-action.md) | Ce qui arrive à un objet à sa mort : désactivé, détruit ou réapparu |
+| [Interactable](docs/behaviors/interactable.md) | Un objet que le joueur utilise avec E, ou en y entrant |
 | [Kill Zone](docs/behaviors/kill-zone.md) | Volume qui renvoie un personnage à son point de réapparition, ou le tue |
 | [Checkpoint](docs/behaviors/checkpoint.md) | Point de réapparition, pris en y entrant |
 

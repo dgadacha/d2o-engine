@@ -9,10 +9,11 @@ use serde_json::{Value, json};
 
 use crate::components::{
     AimControllerData, BindingsData, BodyKind, CameraData, CharacterMotorData, CheckpointData,
-    CollectibleData, ColliderData, ColliderShape, ComponentData, DirectionalLightData, ENABLED_KEY,
-    FirstPersonCameraData, FirstPersonControllerData, HealthData, KillZoneData, MeshRendererData,
-    MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData, ScoreData, ThirdPersonCameraData,
-    TimerData, TopDownCameraData, TransformData, to_value,
+    CollectibleData, ColliderData, ColliderShape, ComponentData, DeathActionData,
+    DirectionalLightData, ENABLED_KEY, FirstPersonCameraData, FirstPersonControllerData,
+    HealthData, InteractableData, KillZoneData, MeshRendererData, MeshSource, PlayerInputData,
+    PrimitiveShape, RigidBodyData, ScoreData, ThirdPersonCameraData, TimerData, TopDownCameraData,
+    TransformData, to_value,
 };
 
 /// Bumped when the shape of the catalog changes.
@@ -426,6 +427,7 @@ fn build() -> Vec<ComponentInfo> {
                     size: [1.0, 1.0, 1.0],
                 },
                 sensor: false,
+                layer: Default::default(),
             }),
             requires: vec![],
             conflicts: vec![],
@@ -472,6 +474,18 @@ fn build() -> Vec<ComponentInfo> {
                     },
                 ),
                 field(&["sensor"], "Sensor", FieldKind::Bool),
+                field(
+                    &["layer"],
+                    "Layer",
+                    FieldKind::Choice {
+                        options: vec![
+                            choice("default", "Default"),
+                            choice("player", "Player"),
+                            choice("enemy", "Enemy"),
+                        ],
+                    },
+                )
+                .help("What kind of thing this is. Zones, checkpoints and collectibles can react to one kind only."),
             ],
         },
         ComponentInfo {
@@ -669,7 +683,7 @@ fn build() -> Vec<ComponentInfo> {
             name: PlayerInputData::NAME,
             title: "Player Input",
             category: "Movement",
-            description: "Lets the player drive the Character Motor: move with W A S D or the arrows, Space to jump, Shift to sprint, C or Control to crouch.",
+            description: "Lets the player drive the Character Motor: move with W A S D or the arrows, Space to jump, Shift to sprint, C or Control to crouch, E to interact.",
             default: to_value(&PlayerInputData::default()),
             requires: vec![CharacterMotorData::NAME, ColliderData::NAME],
             conflicts: vec![],
@@ -726,6 +740,8 @@ fn build() -> Vec<ComponentInfo> {
         score(),
         collectible(),
         timer(),
+        death_action(),
+        interactable(),
         ComponentInfo {
             id: "d2o.kill_zone",
             version: 1,
@@ -760,7 +776,7 @@ fn build() -> Vec<ComponentInfo> {
                 FieldKind::Choice {
                     options: vec![choice("respawn", "Respawn"), choice("kill", "Kill")],
                 },
-            )],
+            ), affects()],
         },
         ComponentInfo {
             id: "d2o.checkpoint",
@@ -790,9 +806,108 @@ fn build() -> Vec<ComponentInfo> {
                 causes: vec![],
             }],
             actions: vec![],
-            fields: vec![],
+            fields: vec![affects()],
         },
     ]
+}
+
+/// The choice of which characters a trigger reacts to.
+fn affects() -> FieldInfo {
+    field(
+        &["affects"],
+        "Affects",
+        FieldKind::Choice {
+            options: vec![
+                choice("anything", "Anything"),
+                choice("player", "Player"),
+                choice("enemy", "Enemy"),
+            ],
+        },
+    )
+    .help("Which characters it reacts to, by the layer of their collider. A First Person Controller is on the Player layer.")
+}
+
+fn death_action() -> ComponentInfo {
+    ComponentInfo {
+        requires: vec![HealthData::NAME],
+        synonyms: vec!["die", "death", "destroy", "respawn", "despawn", "remove"],
+        fields: vec![
+            field(
+                &["mode"],
+                "Mode",
+                FieldKind::Choice {
+                    options: vec![
+                        choice("disable", "Disable"),
+                        choice("destroy", "Destroy"),
+                        choice("respawn", "Respawn"),
+                    ],
+                },
+            )
+            .help("Disable hides the object and takes it out of the simulation. Destroy removes it. Respawn gives it a new life where it started, or at its last checkpoint."),
+            field(&["delay"], "Delay", amount_of("s"))
+                .help("Time between the death and what follows."),
+        ],
+        events: vec![signal(
+            "executed",
+            "On Executed",
+            "The object was disabled, destroyed or respawned.",
+        )],
+        actions: vec![SignalInfo {
+            causes: vec!["executed"],
+            ..signal(
+                "execute",
+                "Execute",
+                "Does it now, after the delay, without waiting for a death.",
+            )
+        }],
+        ..behavior(
+            "d2o.death_action",
+            DeathActionData::NAME,
+            "Death Action",
+            "Combat",
+            "What happens to the object when its Health reaches zero: disabled, destroyed or respawned.",
+            to_value(&DeathActionData::default()),
+        )
+    }
+}
+
+fn interactable() -> ComponentInfo {
+    ComponentInfo {
+        conflicts: vec![
+            CharacterMotorData::NAME,
+            FirstPersonControllerData::NAME,
+            KillZoneData::NAME,
+            CheckpointData::NAME,
+            CollectibleData::NAME,
+        ],
+        synonyms: vec!["use", "button", "lever", "switch", "interact", "press", "door"],
+        fields: vec![
+            field(
+                &["mode"],
+                "Mode",
+                FieldKind::Choice {
+                    options: vec![choice("press", "Press"), choice("trigger", "Trigger")],
+                },
+            )
+            .help("Press: the player presses E within range. Trigger: a character walks into its collider, which needs a Collider on the object."),
+            field(&["range"], "Range", length(Some(0.001)))
+                .when_equals(&["mode"], "press")
+                .help("How close the player must be to use it."),
+        ],
+        events: vec![signal(
+            "interacted",
+            "On Interact",
+            "The player used it, or a character walked into it.",
+        )],
+        ..behavior(
+            "d2o.interactable",
+            InteractableData::NAME,
+            "Interactable",
+            "Gameplay",
+            "Something the player can use: a button, a lever. What using it does is decided by its links.",
+            to_value(&InteractableData::default()),
+        )
+    }
 }
 
 const MOVEMENT: &str = "Movement";
@@ -1274,6 +1389,7 @@ fn collectible() -> ComponentInfo {
         fields: vec![
             field(&["consume"], "Consume", FieldKind::Bool)
                 .help("The object disappears once collected."),
+            affects(),
         ],
         events: vec![signal(
             "collected",
@@ -1461,6 +1577,8 @@ pub fn normalized(name: &str, value: &Value) -> Value {
         ScoreData::NAME => through::<ScoreData>(value),
         CollectibleData::NAME => through::<CollectibleData>(value),
         TimerData::NAME => through::<TimerData>(value),
+        DeathActionData::NAME => through::<DeathActionData>(value),
+        InteractableData::NAME => through::<InteractableData>(value),
         KillZoneData::NAME => through::<KillZoneData>(value),
         CheckpointData::NAME => through::<CheckpointData>(value),
         TransformData::NAME => through::<TransformData>(value),

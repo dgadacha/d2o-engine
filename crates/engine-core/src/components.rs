@@ -216,6 +216,42 @@ pub struct ColliderData {
     /// A sensor detects overlaps without blocking.
     #[serde(default)]
     pub sensor: bool,
+    /// What kind of thing this is, for the behaviors that only react to some.
+    #[serde(default)]
+    pub layer: CollisionLayer,
+}
+
+/// What kind of thing a collider is. Zones, checkpoints and collectibles
+/// can be told to react to one kind only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CollisionLayer {
+    #[default]
+    Default,
+    Player,
+    Enemy,
+}
+
+/// Which characters a zone, a checkpoint or a collectible reacts to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Affects {
+    /// Every character, whatever its layer.
+    #[default]
+    Anything,
+    Player,
+    Enemy,
+}
+
+impl Affects {
+    /// Whether something on `layer` is concerned.
+    pub fn includes(self, layer: CollisionLayer) -> bool {
+        match self {
+            Self::Anything => true,
+            Self::Player => layer == CollisionLayer::Player,
+            Self::Enemy => layer == CollisionLayer::Enemy,
+        }
+    }
 }
 
 impl ComponentData for ColliderData {
@@ -574,11 +610,15 @@ impl ComponentData for ScoreData {
 pub struct CollectibleData {
     /// Whether the object disappears once collected.
     pub consume: bool,
+    pub affects: Affects,
 }
 
 impl Default for CollectibleData {
     fn default() -> Self {
-        Self { consume: true }
+        Self {
+            consume: true,
+            affects: Affects::default(),
+        }
     }
 }
 
@@ -626,6 +666,78 @@ impl ComponentData for TimerData {
     }
 }
 
+/// What a Death Action does to its object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DeathMode {
+    /// Hidden and out of the simulation, but still there.
+    #[default]
+    Disable,
+    /// Removed from the game, with everything under it.
+    Destroy,
+    /// Given a new life where it started, or at its last checkpoint.
+    Respawn,
+}
+
+/// What happens to an object when its Health reaches zero.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DeathActionData {
+    pub mode: DeathMode,
+    /// Seconds between the death and what follows.
+    pub delay: f32,
+}
+
+impl ComponentData for DeathActionData {
+    const NAME: &'static str = "DeathAction";
+
+    fn validate(&self) -> Result<(), String> {
+        if self.delay.is_finite() && self.delay >= 0.0 {
+            Ok(())
+        } else {
+            Err("delay must be 0 or more".into())
+        }
+    }
+}
+
+/// How an Interactable is used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InteractMode {
+    /// The player presses the interact key within range.
+    #[default]
+    Press,
+    /// A character walks into its collider, which becomes a trigger.
+    Trigger,
+}
+
+/// Something the player can use: a button, a lever, a door handle. What
+/// using it does is decided by links.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InteractableData {
+    pub mode: InteractMode,
+    /// Press mode: how close the player must be, in meters.
+    pub range: f32,
+}
+
+impl Default for InteractableData {
+    fn default() -> Self {
+        Self {
+            mode: InteractMode::default(),
+            range: 2.0,
+        }
+    }
+}
+
+impl ComponentData for InteractableData {
+    const NAME: &'static str = "Interactable";
+
+    fn validate(&self) -> Result<(), String> {
+        positive("range", self.range)
+    }
+}
+
 /// What a Kill Zone does to a character that enters it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -644,6 +756,7 @@ pub enum KillZoneMode {
 #[serde(default)]
 pub struct KillZoneData {
     pub mode: KillZoneMode,
+    pub affects: Affects,
 }
 
 impl ComponentData for KillZoneData {
@@ -654,7 +767,9 @@ impl ComponentData for KillZoneData {
 /// character's respawn point. Its collider becomes a trigger.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
-pub struct CheckpointData {}
+pub struct CheckpointData {
+    pub affects: Affects,
+}
 
 impl ComponentData for CheckpointData {
     const NAME: &'static str = "Checkpoint";
@@ -686,6 +801,8 @@ pub fn validate_component(name: &str, value: &serde_json::Value) -> Result<(), S
         ScoreData::NAME => check::<ScoreData>(value),
         CollectibleData::NAME => check::<CollectibleData>(value),
         TimerData::NAME => check::<TimerData>(value),
+        DeathActionData::NAME => check::<DeathActionData>(value),
+        InteractableData::NAME => check::<InteractableData>(value),
         KillZoneData::NAME => check::<KillZoneData>(value),
         CheckpointData::NAME => check::<CheckpointData>(value),
         TransformData::NAME => check::<TransformData>(value),

@@ -6,7 +6,7 @@ Ce n'est pas un langage visuel : une liaison relie un événement à une action,
 
 ## Dans l'inspecteur
 
-Chaque comportement qui annonce des événements a une section **Events**. Le bouton « + » à droite d'un événement ouvre la liste des objets qui ont au moins une action, puis leurs actions. Le lien apparaît sous l'événement, avec ses paramètres et un bouton « − » pour le retirer.
+Chaque comportement qui annonce des événements a une section **Events**. Le bouton « + » à droite d'un événement ouvre la liste des objets qui ont au moins une action, puis leurs actions. Le lien apparaît sous l'événement, avec ses paramètres et un bouton « − » pour le retirer. Cliquer sur le lien lui-même rouvre la même liste : choisir une autre action le remplace sur place, en une étape d'annulation, en gardant les paramètres que la nouvelle action a aussi.
 
 Un lien qui ne tournera pas porte un avertissement et dit pourquoi : cible supprimée, comportement retiré, action inconnue, paramètre manquant, comportement source éteint, boucle. Il n'est jamais supprimé à ta place et il n'empêche pas Play.
 
@@ -20,6 +20,8 @@ Un lien qui ne tournera pas porte un avertissement et dit pourquoi : cible suppr
 | Score | On Changed | Add (amount), Reset |
 | Collectible | On Collected | |
 | Timer | On Finished | Start, Stop, Reset |
+| Death Action | On Executed | Execute |
+| Interactable | On Interact | |
 
 Un test compare cette liste à ce que le jeu annonce et exécute réellement, dans les deux sens.
 
@@ -55,7 +57,6 @@ Tout est désigné par identifiant stable. Un identifiant que cette version du m
 
 ## Limites
 
-- La cible d'une liaison existante ne se change pas : il faut la retirer et en créer une autre.
 - Les paramètres sont des nombres fixes. La quantité portée par un événement (les dégâts reçus, par exemple) ne se transmet pas encore.
 - Une liaison se fait sur un seul objet sélectionné à la fois.
 - Kill passe par les dégâts : une invulnérabilité en cours le bloque.

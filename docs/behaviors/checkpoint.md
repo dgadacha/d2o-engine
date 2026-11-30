@@ -14,3 +14,7 @@ Un endroit où un personnage revient. Entrer dans son volume en fait le point de
 
 - Pas de filtre : tout personnage qui entre le prend.
 - L'événement ne se relie pas encore dans Studio.
+
+## Affects
+
+La propriété **Affects** (`affects`) dit à quels personnages il réagit : Anything (défaut), Player ou Enemy. Elle compare avec la couche (**Layer**) du Collider du personnage. Un First Person Controller est toujours sur la couche Player.

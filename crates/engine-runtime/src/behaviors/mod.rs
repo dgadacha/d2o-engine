@@ -7,6 +7,7 @@
 pub mod aim;
 pub mod bindings;
 pub mod cameras;
+pub mod death;
 pub mod first_person;
 pub mod gameplay;
 pub mod health;
@@ -22,6 +23,8 @@ mod camera_tests;
 mod controller_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod world_tests;
 
 use bevy::prelude::*;
 use serde_json::{Map, Value, json};
@@ -30,13 +33,14 @@ use crate::scene::ObjectId;
 pub use aim::{AimController, PointerPosition};
 pub use bindings::{ActionRequest, BehaviorEvent, BindingStats, Bindings};
 pub use cameras::{ThirdPersonCamera, TopDownCamera};
+pub use death::DeathAction;
 pub use first_person::FirstPersonCamera;
-pub use gameplay::{Collectible, GameTimer, Score};
+pub use gameplay::{Collectible, GameTimer, Interactable, Score};
 pub use health::{DamageApplied, DamageRequest, Died, HealRequest, Healed, Health, ReviveRequest};
 pub use input::{ActionMap, LookInput, MoveIntent, PlayerInput, PointerCapture};
 pub use motor::{CharacterMotor, MotorSettings, PhysicsPose};
 pub use world::{
-    Checkpoint, EnteredKillZone, KillZone, ReachedCheckpoint, RespawnPoint, Respawned,
+    Checkpoint, EnteredKillZone, KillZone, Layer, ReachedCheckpoint, RespawnPoint, Respawned,
 };
 
 /// Adds the systems of every native behavior. The editing world does not
@@ -54,6 +58,7 @@ impl Plugin for BehaviorsPlugin {
             aim::AimPlugin,
             bindings::BindingsPlugin,
             gameplay::GameplayPlugin,
+            death::DeathPlugin,
             world::WorldPlugin,
         ))
         .add_systems(Update, cameras::want_pointer);
