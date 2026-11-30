@@ -1,55 +1,122 @@
-# D2O Engine
+<p align="center">
+  <img src="docs/assets/d2o-studio-icon.png" width="128" height="128" alt="Icône de D2O Studio">
+</p>
 
-Moteur 3D natif pour développeurs indépendants, écrit en Rust sur Bevy. Cibles : Windows x64 et macOS ARM64. Les jeux vitrines du MVP sont trois mini-jeux, INFERNO, STARHOP et ZOMBLAST (noms de travail), construits depuis les templates.
+<h1 align="center">D2O Studio</h1>
 
-Développé par Deedoo Labs. L'éditeur s'appelle D2O Studio : une application macOS native en SwiftUI et AppKit, dans laquelle le moteur Rust dessine avec Metal.
+<p align="center">
+  <strong>Designed for Mac. Built for games.</strong><br>
+  Un moteur 3D et son éditeur natif macOS, par Deedoo Labs.
+</p>
 
-État : édition de scène, mode Play et export en place sur macOS ARM64. Le template First Person est jouable au clavier et à la souris. Comportements natifs : Health, Character Motor, Player Input, First Person Camera (`docs/behaviors/`). Voir `docs/STATUS.md` pour ce qui est réellement vérifié.
+<p align="center">
+  <a href="https://github.com/dgadacha/d2o-engine/actions/workflows/ci.yml"><img src="https://github.com/dgadacha/d2o-engine/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B%20·%20Apple%20Silicon-1C1C1E?labelColor=1C1C1E" alt="macOS 14 ou plus récent, Apple Silicon">
+  <img src="https://img.shields.io/badge/licence-MIT-FF6633?labelColor=1C1C1E" alt="Licence MIT">
+</p>
 
-## Documents
+---
 
-- `docs/NATIVE_BEHAVIORS.md` : comportements natifs assemblés dans l'inspecteur
-- `docs/STUDIO_NATIVE_TEMPLATES.md` : templates natifs et jeux vitrines du MVP (prévaut sur ces sujets)
-- `docs/STUDIO_MAC_FIRST_UI_UX.md` : référence pour l'éditeur, l'UI/UX et les plateformes
-- `docs/CAHIER_DES_CHARGES.md` : référence pour le moteur
-- `docs/PLAN.md` : tâches par jalon
-- `docs/STATUS.md` : vérifications exécutées, mesures, limites
-- `docs/adr/` : décisions techniques
+**From idea to playable in seconds.** Créer un projet, appuyer sur Play, contrôler un personnage : sans écrire une ligne de code.
 
-## Prérequis
+D2O Studio est une application macOS écrite en SwiftUI et AppKit. Le moteur, D2O Engine, est écrit en Rust sur Bevy et dessine avec Metal dans le viewport de l'éditeur. Les jeux s'assemblent à partir de comportements génériques, réglés dans l'inspecteur.
 
-- macOS 14 ou plus récent, Apple Silicon
-- Xcode (compilateur Swift et outils en ligne de commande)
-- rustup (la toolchain épinglée dans `rust-toolchain.toml` s'installe toute seule)
+<p align="center">
+  <img src="docs/assets/first-person.png" width="640" alt="Le template First Person, vu par le joueur">
+  <br>
+  <sub>Le template First Person, tel que le joueur le voit en appuyant sur Play.</sub>
+</p>
 
-## D2O Studio
+## État
+
+Le projet est en cours de développement. Ce tableau dit ce qui fonctionne aujourd'hui ; le détail de ce qui est réellement vérifié est dans [`docs/STATUS.md`](docs/STATUS.md).
+
+| | |
+| --- | --- |
+| **Éditeur** | Scène, hiérarchie, inspecteur, gizmos, annuler et rétablir, sauvegarde, import de modèles `.glb` |
+| **Play** | Play, Pause et Stop dans le viewport ; la scène éditée n'est jamais touchée par le jeu |
+| **Export** | Application macOS autonome, signée pour ce Mac |
+| **Templates** | Empty 3D et First Person |
+| **À venir** | Third Person, Top Down, liaisons événement → action, prefabs, scripts TypeScript |
+
+## Démarrer
+
+Il faut macOS 14 ou plus récent sur Apple Silicon, Xcode et [rustup](https://rustup.rs). La version de Rust épinglée s'installe toute seule.
 
 ```bash
-scripts/build-studio.sh
+scripts/build-studio.sh release
 ```
 
 ```bash
 open "dist/D2O Studio.app"
 ```
 
-```bash
-"dist/D2O Studio.app/Contents/MacOS/D2OStudio" --project examples/basic-scene
+Puis **New Project…**, template **First Person**, et **⌘R**. Un clic dans le viewport capture la souris ; Échap la rend.
+
+| Action | Touches |
+| --- | --- |
+| Se déplacer | W A S D ou les flèches (Z Q S D sur un clavier français) |
+| Sauter | Espace |
+| Sprinter | Maj |
+| Arrêter le jeu | ⌘. |
+
+## Templates
+
+Un template est un projet ordinaire : il n'y a aucun code du moteur qui connaisse un template par son nom.
+
+| Template | État | Contenu |
+| --- | --- | --- |
+| Empty 3D | Disponible | Une caméra et une lumière |
+| First Person | Disponible | Un joueur en vue subjective dans une arène de test |
+| Third Person | À venir | Un personnage suivi par une caméra orbitale |
+| Top Down | À venir | Un personnage vu de dessus, qui vise le pointeur |
+| Platformer | Coming Soon | |
+| Isometric | Coming Soon | |
+
+Le format est décrit dans [`templates/README.md`](templates/README.md).
+
+## Comportements natifs
+
+Des composants de gameplay génériques, ajoutés par **Add Component** et réglés dans l'inspecteur. Chacun a sa fiche.
+
+| Comportement | Rôle |
+| --- | --- |
+| [Health](docs/behaviors/health.md) | Points de vie, dégâts, soins, mort annoncée une fois |
+| [Character Motor](docs/behaviors/character-motor.md) | Déplacement d'un personnage : sol, pentes, marches, murs, saut |
+| [Player Input](docs/behaviors/player-input.md) | Clavier du joueur vers le Character Motor |
+| [First Person Camera](docs/behaviors/first-person-camera.md) | Caméra aux yeux d'une cible, tournée à la souris |
+
+## Architecture
+
+```text
+D2O Studio.app
+  SwiftUI            panneaux : navigateur, inspecteur, assets
+  AppKit             fenêtres, menus, barre d'outils, viewport Metal
+  EngineBridge       wrapper Swift de l'ABI C
+      engine-ffi         ABI C versionnée, aucun panic ne la traverse
+      engine-editor-api  document de scène, commandes, sélection, gizmos, monde de jeu
+      engine-runtime     boucle fixe 60 Hz, physique, comportements natifs
+      engine-core        format de scène, commandes, catalogue des composants
+      Bevy / wgpu        Metal
 ```
 
-Auto-test : l'application pilote ses fenêtres (viewport, panneaux, menus, palette, création de projet), écrit un rapport et quitte avec un code d'erreur si un contrôle échoue.
+Le moteur ne dépend jamais de Swift. Un jeu exporté contient le runtime et les fichiers du projet, rien de Studio.
 
-```bash
-"dist/D2O Studio.app/Contents/MacOS/D2OStudio" --project examples/basic-scene --self-test "$PWD/artifacts/studio-selftest.json"
-```
-
-## Runtime seul
-
-```bash
-cargo run -p player
-```
-
-```bash
-cargo run -p player -- --smoke-frames 240 --screenshot artifacts/player.png
+```text
+crates/
+  engine-core/         format de scène, commandes, historique, catalogue de composants
+  engine-runtime/      boucle fixe, physique, chargement de scène, comportements natifs
+  engine-editor-api/   session d'éditeur et monde de jeu (Play)
+  engine-ffi/          ABI C pour Studio (include/d2o_engine.h)
+  engine-scripting/    VM JavaScript (QuickJS), pas encore reliée aux objets
+  player/              runtime sans éditeur, embarqué dans les jeux exportés
+studio/macos/          D2O Studio
+  StudioKit/           design system, commandes, projets, modèle de scène
+  EngineBridge/        wrapper Swift de l'ABI C
+templates/             templates de la fenêtre New Project
+examples/basic-scene/  scène d'exemple
+scripts/               build de Studio, mesure mémoire
+tools/                 génération des scènes de templates et des assets de test
 ```
 
 ## Tests
@@ -62,21 +129,28 @@ cargo test --workspace
 scripts/build-studio.sh test
 ```
 
-## Organisation
+Studio se teste aussi lui-même : il pilote ses vraies fenêtres, joue au template avec de vrais événements clavier et souris, exporte un jeu et le lance. Il faut laisser le Mac au repos pendant la passe.
 
-```text
-crates/
-  engine-core/         format de scène, commandes, historique, catalogue de composants
-  engine-scripting/    VM JavaScript (QuickJS)
-  engine-runtime/      boucle fixe, physique, chargement de scène, comportements natifs
-  engine-editor-api/   session d'éditeur : document, sélection, picking, gizmos, monde de jeu (Play)
-  engine-ffi/          ABI C pour Studio (include/d2o_engine.h)
-  player/              runtime sans éditeur
-studio/macos/          D2O Studio (SwiftUI, AppKit)
-  StudioKit/           design system, commandes, projets, modèle de scène (testable)
-  EngineBridge/        wrapper Swift de l'ABI C
-examples/basic-scene/  scène d'exemple
-templates/             templates de la fenêtre New Project (voir templates/README.md)
-scripts/               build de Studio, mesure mémoire
-tools/                 génération d'assets de test
+```bash
+"dist/D2O Studio.app/Contents/MacOS/D2OStudio" --project examples/basic-scene --self-test "$PWD/artifacts/studio-selftest.json"
 ```
+
+## Documents
+
+| Document | Contenu |
+| --- | --- |
+| [`docs/STATUS.md`](docs/STATUS.md) | Ce qui a été vérifié, les mesures, les limites |
+| [`docs/PLAN.md`](docs/PLAN.md) | Les jalons et ce qui reste à faire |
+| [`docs/adr/`](docs/adr) | Les décisions techniques |
+| [`docs/NATIVE_BEHAVIORS.md`](docs/NATIVE_BEHAVIORS.md) | Spécification des comportements natifs |
+| [`docs/STUDIO_NATIVE_TEMPLATES.md`](docs/STUDIO_NATIVE_TEMPLATES.md) | Spécification des templates et des jeux vitrines |
+| [`docs/STUDIO_MAC_FIRST_UI_UX.md`](docs/STUDIO_MAC_FIRST_UI_UX.md) | Spécification de l'éditeur, de l'interface et des plateformes |
+| [`docs/CAHIER_DES_CHARGES.md`](docs/CAHIER_DES_CHARGES.md) | Cahier des charges initial du moteur |
+
+## Licence
+
+Le moteur, l'éditeur et les templates sont gratuits et open source, sous licence MIT.
+
+<p align="center">
+  <sub>Deedoo Labs</sub>
+</p>
