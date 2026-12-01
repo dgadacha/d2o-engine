@@ -10,6 +10,7 @@ pub mod cameras;
 pub mod combat;
 pub mod death;
 pub mod first_person;
+pub mod follow;
 pub mod gameplay;
 pub mod health;
 pub mod input;
@@ -25,6 +26,8 @@ mod combat_tests;
 #[cfg(test)]
 mod controller_tests;
 #[cfg(test)]
+mod follow_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod world_tests;
@@ -39,6 +42,7 @@ pub use cameras::{ThirdPersonCamera, TopDownCamera};
 pub use combat::{ContactDamage, Weapon};
 pub use death::DeathAction;
 pub use first_person::FirstPersonCamera;
+pub use follow::FollowTarget;
 pub use gameplay::{Collectible, GameTimer, Interactable, Score};
 pub use health::{DamageApplied, DamageRequest, Died, HealRequest, Healed, Health, ReviveRequest};
 pub use input::{ActionMap, LookInput, MoveIntent, PlayerInput, PointerCapture};
@@ -64,6 +68,7 @@ impl Plugin for BehaviorsPlugin {
             gameplay::GameplayPlugin,
             death::DeathPlugin,
             combat::CombatPlugin,
+            follow::FollowPlugin,
             world::WorldPlugin,
         ))
         .add_systems(Update, cameras::want_pointer);
@@ -86,8 +91,9 @@ pub fn live_values(world: &mut World) -> Value {
         Option<&Score>,
         Option<&GameTimer>,
         Option<&Weapon>,
+        Option<&FollowTarget>,
     )>();
-    for (id, transform, health, motor, aim, score, timer, weapon) in query.iter(world) {
+    for (id, transform, health, motor, aim, score, timer, weapon, follow) in query.iter(world) {
         let mut components = Map::new();
         components.insert(
             "Transform".into(),
@@ -120,6 +126,12 @@ pub fn live_values(world: &mut World) -> Value {
                     "time": (timer.time() * 10.0).round() / 10.0,
                     "running": timer.is_running(),
                 }),
+            );
+        }
+        if let Some(follow) = follow {
+            components.insert(
+                "FollowTarget".into(),
+                json!({"chasing": follow.is_chasing()}),
             );
         }
         if let Some(weapon) = weapon {

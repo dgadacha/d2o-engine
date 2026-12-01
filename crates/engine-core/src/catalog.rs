@@ -11,9 +11,9 @@ use crate::components::{
     AimControllerData, BindingsData, BodyKind, CameraData, CharacterMotorData, CheckpointData,
     CollectibleData, ColliderData, ColliderShape, ComponentData, ContactDamageData,
     DeathActionData, DirectionalLightData, ENABLED_KEY, FirstPersonCameraData,
-    FirstPersonControllerData, HealthData, InteractableData, KillZoneData, MeshRendererData,
-    MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData, ScoreData, ThirdPersonCameraData,
-    TimerData, TopDownCameraData, TransformData, WeaponData, to_value,
+    FirstPersonControllerData, FollowTargetData, HealthData, InteractableData, KillZoneData,
+    MeshRendererData, MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData, ScoreData,
+    ThirdPersonCameraData, TimerData, TopDownCameraData, TransformData, WeaponData, to_value,
 };
 
 /// Bumped when the shape of the catalog changes.
@@ -740,6 +740,7 @@ fn build() -> Vec<ComponentInfo> {
         score(),
         collectible(),
         timer(),
+        follow_target(),
         weapon(),
         contact_damage(),
         death_action(),
@@ -827,6 +828,38 @@ fn affects() -> FieldInfo {
         },
     )
     .help("Which characters it reacts to, by the layer of their collider. A First Person Controller is on the Player layer.")
+}
+
+fn follow_target() -> ComponentInfo {
+    ComponentInfo {
+        requires: vec![CharacterMotorData::NAME, ColliderData::NAME],
+        // One thing drives a character: the player or this, not both.
+        conflicts: vec![PlayerInputData::NAME, FirstPersonControllerData::NAME],
+        synonyms: vec!["ai", "chase", "enemy", "zombie", "follow", "pursue", "seek"],
+        fields: vec![
+            field(&["target"], "Target", FieldKind::Object { required: false })
+                .help("The object to follow. Empty: the nearest character the player drives, which is what an enemy made from a prefab needs."),
+            field(&["speed"], "Speed", speed())
+                .help("Walking speed, never more than the speed of the Character Motor."),
+            field(&["stopDistance"], "Stop Distance", length(Some(0.0)))
+                .help("It stops this close to the target."),
+            field(&["detectionRadius"], "Detection Radius", length(Some(0.001)))
+                .help("It only notices a target this close, and gives up beyond."),
+        ],
+        live: vec![LiveInfo {
+            key: "chasing",
+            label: "Chasing",
+            unit: "",
+        }],
+        ..behavior(
+            "hydro.follow_target",
+            FollowTargetData::NAME,
+            "Follow Target",
+            "Movement",
+            "Walks the character toward a target, or the nearest character the player drives, in a straight line. A dead or missing target is not followed.",
+            to_value(&FollowTargetData::default()),
+        )
+    }
 }
 
 fn weapon() -> ComponentInfo {
@@ -1749,6 +1782,7 @@ pub fn normalized(name: &str, value: &Value) -> Value {
         InteractableData::NAME => through::<InteractableData>(value),
         WeaponData::NAME => through::<WeaponData>(value),
         ContactDamageData::NAME => through::<ContactDamageData>(value),
+        FollowTargetData::NAME => through::<FollowTargetData>(value),
         KillZoneData::NAME => through::<KillZoneData>(value),
         CheckpointData::NAME => through::<CheckpointData>(value),
         TransformData::NAME => through::<TransformData>(value),

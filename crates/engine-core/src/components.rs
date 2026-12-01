@@ -666,6 +666,45 @@ impl ComponentData for TimerData {
     }
 }
 
+/// Walks a character toward a target, or toward the nearest character the
+/// player drives, through its Character Motor.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FollowTargetData {
+    /// The object to follow. Empty: the nearest character the player drives.
+    pub target: Option<uuid::Uuid>,
+    /// Walking speed in m/s, never more than the speed of the motor.
+    pub speed: f32,
+    /// It stops this close to the target, in meters.
+    pub stop_distance: f32,
+    /// It only notices a target this close, in meters.
+    pub detection_radius: f32,
+}
+
+impl Default for FollowTargetData {
+    fn default() -> Self {
+        Self {
+            target: None,
+            speed: 3.0,
+            stop_distance: 0.8,
+            detection_radius: 30.0,
+        }
+    }
+}
+
+impl ComponentData for FollowTargetData {
+    const NAME: &'static str = "FollowTarget";
+
+    fn validate(&self) -> Result<(), String> {
+        positive("speed", self.speed)?;
+        positive("detectionRadius", self.detection_radius)?;
+        if !(self.stop_distance.is_finite() && self.stop_distance >= 0.0) {
+            return Err("stopDistance must be 0 or more".into());
+        }
+        Ok(())
+    }
+}
+
 /// Where a Weapon shoots from, and which way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -896,6 +935,7 @@ pub fn validate_component(name: &str, value: &serde_json::Value) -> Result<(), S
         InteractableData::NAME => check::<InteractableData>(value),
         WeaponData::NAME => check::<WeaponData>(value),
         ContactDamageData::NAME => check::<ContactDamageData>(value),
+        FollowTargetData::NAME => check::<FollowTargetData>(value),
         KillZoneData::NAME => check::<KillZoneData>(value),
         CheckpointData::NAME => check::<CheckpointData>(value),
         TransformData::NAME => check::<TransformData>(value),

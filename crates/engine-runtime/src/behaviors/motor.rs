@@ -439,7 +439,7 @@ fn arena(current: Vec2, wanted: Vec2, on_ground: bool, s: &MotorSettings, delta:
 }
 
 #[allow(clippy::type_complexity)]
-fn drive_motors(
+pub(super) fn drive_motors(
     time: Res<Time>,
     physics: ReadRapierContext,
     mut motors: Query<(

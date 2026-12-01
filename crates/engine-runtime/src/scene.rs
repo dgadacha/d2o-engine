@@ -12,10 +12,10 @@ use engine_core::components::ComponentData as _;
 use engine_core::components::{
     AimControllerData, BindingsData, BodyKind, CameraData, CharacterMotorData, CheckpointData,
     CollectibleData, ColliderData, ColliderShape, ContactDamageData, DeathActionData,
-    DirectionalLightData, FirstPersonCameraData, FirstPersonControllerData, HealthData,
-    InteractableData, KillZoneData, MeshRendererData, MeshSource, PlayerInputData, PrimitiveShape,
-    RigidBodyData, ScoreData, ThirdPersonCameraData, TimerData, TopDownCameraData, TransformData,
-    WeaponData,
+    DirectionalLightData, FirstPersonCameraData, FirstPersonControllerData, FollowTargetData,
+    HealthData, InteractableData, KillZoneData, MeshRendererData, MeshSource, PlayerInputData,
+    PrimitiveShape, RigidBodyData, ScoreData, ThirdPersonCameraData, TimerData, TopDownCameraData,
+    TransformData, WeaponData,
 };
 use engine_core::scene::describe;
 
@@ -23,8 +23,8 @@ use crate::behaviors::motor::{MotorSettings, controller_bundle};
 use crate::behaviors::world::trigger_bundle;
 use crate::behaviors::{
     AimController, Bindings, CharacterMotor, Checkpoint, Collectible, ContactDamage, DeathAction,
-    FirstPersonCamera, GameTimer, Health, Interactable, KillZone, Layer, PlayerInput, RespawnPoint,
-    Score, ThirdPersonCamera, TopDownCamera, Weapon,
+    FirstPersonCamera, FollowTarget, GameTimer, Health, Interactable, KillZone, Layer, PlayerInput,
+    RespawnPoint, Score, ThirdPersonCamera, TopDownCamera, Weapon,
 };
 use engine_core::{ProjectFile, SceneFile, Uuid, io};
 
@@ -293,6 +293,13 @@ pub fn spawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
             }
         }
         if let Some(motor) = &motor {
+            // Followed objects are found before the object is borrowed.
+            let follow = object.enabled_component::<FollowTargetData>().map(|data| {
+                let target = data
+                    .target
+                    .and_then(|id| world.resource::<ObjectIndex>().get(id));
+                FollowTarget::new(&data, target)
+            });
             let mut entity = world.entity_mut(entity);
             entity.insert((
                 CharacterMotor::new(MotorSettings::from(motor), CharacterMotorData::NAME),
@@ -305,6 +312,8 @@ pub fn spawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
             ));
             if object.enabled_component::<PlayerInputData>().is_some() {
                 entity.insert(PlayerInput);
+            } else if let Some(follow) = follow {
+                entity.insert(follow);
             }
             if !active {
                 entity.insert(RigidBodyDisabled);

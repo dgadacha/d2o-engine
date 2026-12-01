@@ -93,6 +93,7 @@ Des composants de gameplay génériques, ajoutés par **Add Component** et régl
 | [Score](docs/behaviors/score.md) | Un nombre entier qui compte : points, pièces |
 | [Collectible](docs/behaviors/collectible.md) | Objet ramassé une fois par un personnage qui le touche |
 | [Timer](docs/behaviors/timer.md) | Compte le temps de jeu et annonce sa fin une fois |
+| [Follow Target](docs/behaviors/follow-target.md) | Fait marcher un personnage vers une cible ou vers le joueur le plus proche |
 | [Weapon](docs/behaviors/weapon.md) | Tir instantané en ligne droite, cadence, chargeur, rechargement |
 | [Contact Damage](docs/behaviors/contact-damage.md) | Volume qui blesse ce qui y reste : pics, lave |
 | [Death Action](docs/behaviors/death-action.md) | Ce qui arrive à un objet à sa mort : désactivé, détruit ou réapparu |

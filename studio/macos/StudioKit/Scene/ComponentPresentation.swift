@@ -41,6 +41,7 @@ public enum ComponentPresentation {
         case "Timer": "timer"
         case "DeathAction": "xmark.circle"
         case "Interactable": "hand.tap"
+        case "FollowTarget": "figure.walk.motion"
         case "Weapon": "target"
         case "ContactDamage": "flame"
         case "PlayerInput": "keyboard"
