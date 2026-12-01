@@ -1,6 +1,6 @@
 # Checkpoint
 
-Identifiant : `d2o.checkpoint`, version 1. Catégorie : World.
+Identifiant : `hydro.checkpoint`, version 1. Catégorie : World.
 
 Un endroit où un personnage revient. Entrer dans son volume en fait le point de réapparition du personnage. Il a besoin d'un Collider, qui devient un déclencheur. Il n'a aucun réglage.
 

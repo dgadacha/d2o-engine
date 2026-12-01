@@ -188,7 +188,7 @@ private struct ObjectRow: View {
         }
         .opacity(object.active ? 1 : 0.6)
         .background(
-            isTargeted ? DS.Color.brandAccent.color.opacity(0.25) : .clear,
+            isTargeted ? DS.Color.brandAccentSubtle.color : .clear,
             in: RoundedRectangle(cornerRadius: DS.Radius.control)
         )
         .accessibilityElement(children: .ignore)

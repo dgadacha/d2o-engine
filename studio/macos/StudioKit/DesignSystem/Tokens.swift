@@ -34,10 +34,12 @@ public enum DS {
         public static let separator = ColorToken(light: 0xD1D1D6, dark: 0x48484A)
         public static let textPrimary = ColorToken(light: 0x1D1D1F, dark: 0xF5F5F7)
         public static let textSecondary = ColorToken(light: 0x636366, dark: 0xA1A1A6)
-        /// Brand orange. In dark mode it carries dark text, not white: white on
-        /// #FF6633 only reaches a contrast of 2.9.
-        public static let brandAccent = ColorToken(light: 0xC24416, dark: 0xFF6633)
+        /// Hydro glacier blue. In dark mode it carries dark text, not white:
+        /// white on #38BDF8 only reaches a contrast of 2.1.
+        public static let brandAccent = ColorToken(light: 0x0369A1, dark: 0x38BDF8)
         public static let onBrandAccent = ColorToken(light: 0xFFFFFF, dark: 0x1C1C1E)
+        /// A quiet fill in the brand color, behind content: a drop target.
+        public static let brandAccentSubtle = ColorToken(light: 0xE0F2FE, dark: 0x123447)
     }
 
     /// 4 / 8 / 12 / 16 / 24 pt grid.

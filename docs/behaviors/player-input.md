@@ -1,6 +1,6 @@
 # Player Input
 
-Identifiant : `d2o.player_input`, version 1. Catégorie : Movement.
+Identifiant : `hydro.player_input`, version 1. Catégorie : Movement.
 
 Laisse le joueur piloter le Character Motor du même objet. Il n'a aucun réglage.
 

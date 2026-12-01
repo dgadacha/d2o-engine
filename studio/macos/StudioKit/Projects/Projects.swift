@@ -42,7 +42,7 @@ public enum ProjectError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .notAProject(let folder):
-            "“\(folder.lastPathComponent)” is not a D2O project: it has no project.json. Choose the folder that contains project.json."
+            "“\(folder.lastPathComponent)” is not a Hydro project: it has no project.json. Choose the folder that contains project.json."
         case .unreadableManifest(let folder, let detail):
             "The project.json of “\(folder.lastPathComponent)” cannot be read. \(detail)"
         case .invalidName(let reason):
@@ -52,7 +52,7 @@ public enum ProjectError: LocalizedError, Equatable {
         case .parentMissing(let folder):
             "The folder “\(folder.path)” does not exist."
         case .templateMissing(let id):
-            "The template “\(id)” is missing from this copy of D2O Studio."
+            "The template “\(id)” is missing from this copy of Hydro Studio."
         case .templateUnavailable(let name):
             "“\(name)” is not available yet."
         case .notWritable(let folder):

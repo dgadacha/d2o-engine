@@ -123,7 +123,7 @@ public struct TemplateLibrary: Sendable {
         if let header = try? JSONDecoder().decode([String: JSONValue].self, from: data),
             let version = header["schemaVersion"]?.number, version > Double(TemplateManifest.supportedSchemaVersion)
         {
-            return fail("it was made for a newer version of D2O Studio.")
+            return fail("it was made for a newer version of Hydro Studio.")
         }
         let manifest: TemplateManifest
         do {
@@ -149,7 +149,7 @@ public struct TemplateLibrary: Sendable {
 
         // An available template must be a complete project.
         if let needed = manifest.requires?.sceneSchemaVersion, needed > TemplateManifest.supportedSceneSchemaVersion {
-            return fail("it needs a newer version of D2O Studio.")
+            return fail("it needs a newer version of Hydro Studio.")
         }
         guard let startScene = manifest.startScene else { return fail("it does not name its start scene.") }
         let projectManifest: ProjectManifest

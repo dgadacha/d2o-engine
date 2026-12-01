@@ -1,6 +1,6 @@
 # Interactable
 
-Identifiant : `d2o.interactable`, version 1. Catégorie : Gameplay.
+Identifiant : `hydro.interactable`, version 1. Catégorie : Gameplay.
 
 Quelque chose que le joueur peut utiliser : un bouton, un levier. Ce que cela déclenche se décide par ses [liaisons](links.md). Il ne cohabite pas avec Character Motor, First Person Controller, Kill Zone, Checkpoint ni Collectible.
 

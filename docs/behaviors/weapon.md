@@ -1,6 +1,6 @@
 # Weapon
 
-Identifiant : `d2o.weapon`, version 1. Catégorie : Combat.
+Identifiant : `hydro.weapon`, version 1. Catégorie : Combat.
 
 Tire en ligne droite : la première chose solide sur le trajet est touchée tout de suite (« hitscan »). Le joueur tire avec le bouton gauche de la souris et recharge avec R ; une [liaison](links.md) peut aussi le faire tirer, pour une tourelle par exemple.
 

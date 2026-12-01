@@ -42,7 +42,7 @@ public struct ComponentCatalog: Decodable, Equatable, Sendable {
 }
 
 public struct ComponentInfo: Decodable, Equatable, Identifiable, Sendable {
-    /// Stable identifier of the component, such as `d2o.health`.
+    /// Stable public identifier of the component, such as `hydro.health`.
     public let stableID: String
     public let version: Int
     /// Key of the component in the `components` table of an object.

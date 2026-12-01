@@ -33,7 +33,7 @@ public struct KeyShortcut: Hashable, Sendable {
 }
 
 public enum CommandCategory: String, CaseIterable, Sendable {
-    case app = "D2O Studio"
+    case app = "Hydro Studio"
     case file = "File"
     case edit = "Edit"
     case object = "Object"

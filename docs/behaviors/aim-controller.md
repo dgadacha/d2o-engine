@@ -1,6 +1,6 @@
 # Aim Controller
 
-Identifiant : `d2o.aim_controller`, version 1. Catégorie : Movement.
+Identifiant : `hydro.aim_controller`, version 1. Catégorie : Movement.
 
 Tourne l'objet autour de la verticale vers l'endroit qu'il vise. Il ne déplace rien. Il ne cohabite pas avec le First Person Controller, qui tourne déjà son personnage avec la vue.
 

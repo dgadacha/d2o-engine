@@ -32,7 +32,7 @@ final class StudioController {
         preferences = PreferencesStore(defaults: defaults)
         templates = TemplateLibrary(directory: templatesDirectory)
         // A template that fails validation is left out; say why for whoever ships Studio.
-        for issue in templates.issues { NSLog("D2O Studio: template “%@” ignored: %@", issue.folder, issue.reason) }
+        for issue in templates.issues { NSLog("Hydro Studio: template “%@” ignored: %@", issue.folder, issue.reason) }
         welcomeModel = WelcomeModel(recents: recentsStore.load())
         registerCommands()
         registerEditingCommands()
@@ -160,7 +160,7 @@ final class StudioController {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.message = "Choose a D2O project folder"
+        panel.message = "Choose a Hydro project folder"
         panel.prompt = "Open"
         if panel.runModal() == .OK, let url = panel.url { openProject(at: url) }
     }
@@ -571,7 +571,7 @@ final class StudioController {
                 let alert = NSAlert()
                 alert.messageText = "“\(destination.lastPathComponent)” was exported."
                 alert.informativeText =
-                    "It runs on this Mac without D2O Studio. It is signed for this Mac only: giving it to someone else needs a Developer ID signature, which Studio does not do yet."
+                    "It runs on this Mac without Hydro Studio. It is signed for this Mac only: giving it to someone else needs a Developer ID signature, which Studio does not do yet."
                 alert.addButton(withTitle: "Show in Finder")
                 alert.addButton(withTitle: "OK")
                 if alert.runModal() == .alertFirstButtonReturn {

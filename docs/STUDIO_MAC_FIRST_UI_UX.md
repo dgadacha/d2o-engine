@@ -105,9 +105,9 @@ Préférer les couleurs sémantiques système pour les contrôles natifs, le con
 | Separator | #48484A | #D1D1D6 |
 | Text primary | #F5F5F7 | #1D1D1F |
 | Text secondary | #A1A1A6 | #636366 |
-| Brand accent | #FF6633 | #C24416 |
+| Brand accent | #38BDF8 | #0369A1 |
 
-Accent orange réservé à la marque, sélection personnalisée et action principale si contraste suffisant. Respecter les préférences d'accent système sur les contrôles natifs. Erreurs, succès et avertissements utilisent couleurs sémantiques + icône + texte. Ne pas utiliser la couleur seule. Vérifier contraste des textes, notamment texte blanc sur orange.
+Accent bleu glacier (Hydro, depuis le 2026-12-01 ; il remplace l'orange #FF6633) réservé à la marque, sélection personnalisée et action principale si contraste suffisant. Respecter les préférences d'accent système sur les contrôles natifs : l'application déclare un accent bleu glacier (#0369A1 en clair, #0284C7 en sombre, assez foncé pour le texte blanc que macOS y écrit), appliqué seulement quand l'accent système est Multicolore. Erreurs, succès et avertissements utilisent couleurs sémantiques + icône + texte. Ne pas utiliser la couleur seule. Vérifier contraste des textes, notamment texte blanc sur l'accent : blanc sur #38BDF8 n'atteint que 2,1, d'où un texte sombre dessus.
 
 ### 4.2 Typographie et icônes
 

@@ -1,6 +1,6 @@
 # Character Motor
 
-Identifiant : `d2o.character_motor`, version 1. Catégorie : Movement.
+Identifiant : `hydro.character_motor`, version 1. Catégorie : Movement.
 
 Déplace un objet comme un personnage : il marche sur le sol, monte les pentes et les marches, est arrêté par les murs, tombe et saute. Il ne lit jamais le clavier : il exécute une intention de déplacement, écrite par Player Input aujourd'hui et par une IA plus tard. C'est le seul à déplacer l'objet.
 

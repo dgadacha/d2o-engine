@@ -1,3 +1,5 @@
+> Note du 2026-12-01 : les identifiants publics des comportements s'écrivent désormais `hydro.*` (Hydro est le nom public du moteur) ; les exemples `d2o.*` ci-dessous datent d'avant. Les anciens identifiants restent lus.
+
 # D2O Studio --- Native Behaviors
 
 ## 1. Vision et périmètre

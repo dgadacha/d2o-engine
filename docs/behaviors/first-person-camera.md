@@ -1,6 +1,6 @@
 # First Person Camera
 
-Identifiant : `d2o.first_person_camera`, version 1. Catégorie : Camera. Se pose sur un objet qui a une Camera.
+Identifiant : `hydro.first_person_camera`, version 1. Catégorie : Camera. Se pose sur un objet qui a une Camera.
 
 Place la caméra aux yeux d'une cible et la fait tourner avec la souris. La cible tourne avec la vue : « avancer » est toujours là où le joueur regarde.
 

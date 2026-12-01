@@ -37,6 +37,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             defaults = UserDefaults(suiteName: suite) ?? .standard
         } else {
             defaults = .standard
+            // Once: the settings of D2O Studio, the former public name.
+            let copied = PreferenceMigration.run(
+                from: UserDefaults.standard.persistentDomain(forName: PreferenceMigration.legacyDomain), into: defaults)
+            if !copied.isEmpty { NSLog("Hydro Studio: settings taken over from D2O Studio: %@", copied.joined(separator: ", ")) }
         }
 
         let controller = StudioController(defaults: defaults, templatesDirectory: Self.templatesDirectory())

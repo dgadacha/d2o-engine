@@ -32,7 +32,7 @@ Empty 3D, FPS, TPS et Top Down sont livrés au MVP. Seuls les trois templates de
 
 Fenêtre native inspirée du sélecteur de projets Xcode : titre Choose a Template, grille de cartes avec aperçu réel du template, nom, description et catégorie. Cartes disponibles : Empty 3D, First Person, Third Person, Top Down. Cartes futures : badge Coming Soon, non sélectionnables, aucune action Continue possible pour elles ; utiliser un aperçu conceptuel explicitement identifié ou une icône. Sélection unique, navigation clavier, VoiceOver, focus visible, support Retina et thème système. Boutons Cancel et Continue ; double-clic ou Return valide la sélection. Étape suivante : Project Name, Location (sélecteur Finder), Create. Afficher les erreurs de nom, droits ou dossier existant sans écraser les données. Retour possible sans perdre la sélection.
 
-Style : graphite en mode sombre, SF Pro système, SF Symbols, accent orange D2O #FF6633 avec contraste suffisant. Aperçus cohérents, sans marketing excessif. Interface anglaise initiale, chaînes localisables. Après création : ouvrir la scène principale, cadrer le niveau et sélectionner le joueur si présent. Play accessible immédiatement. Aucun compte ni réseau requis.
+Style : graphite en mode sombre, SF Pro système, SF Symbols, accent orange D2O #FF6633 (remplacé le 2026-12-01 par le bleu glacier #38BDF8 de Hydro) avec contraste suffisant. Aperçus cohérents, sans marketing excessif. Interface anglaise initiale, chaînes localisables. Après création : ouvrir la scène principale, cadrer le niveau et sélectionner le joueur si présent. Play accessible immédiatement. Aucun compte ni réseau requis.
 
 ## 5. Architecture des templates
 

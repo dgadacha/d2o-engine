@@ -1,6 +1,6 @@
 # Top Down Camera
 
-Identifiant : `d2o.top_down_camera`, version 1. Catégorie : Camera.
+Identifiant : `hydro.top_down_camera`, version 1. Catégorie : Camera.
 
 Regarde une cible d'en haut, sous un angle fixe, et la suit. Le pointeur reste libre, pour viser avec. Elle a besoin d'un composant Camera sur le même objet et ne cohabite ni avec First Person Camera ni avec Third Person Camera.
 

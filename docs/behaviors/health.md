@@ -1,6 +1,6 @@
 # Health
 
-Identifiant : `d2o.health`, version 1. Catégorie : Combat.
+Identifiant : `hydro.health`, version 1. Catégorie : Combat.
 
 Des points de vie. N'importe quel objet peut en avoir : un personnage, une caisse, une porte. L'objet meurt une fois quand ils tombent à zéro.
 

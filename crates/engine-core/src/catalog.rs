@@ -22,7 +22,7 @@ pub const CATALOG_VERSION: u32 = 6;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComponentInfo {
-    /// Stable identifier, never reused for something else: `d2o.health`.
+    /// Stable public identifier, never reused for something else: `hydro.health`.
     pub id: &'static str,
     /// Version of the data of this component; a change comes with a migration.
     pub version: u32,
@@ -295,7 +295,7 @@ fn choice(value: &'static str, label: &'static str) -> ChoiceOption {
 fn build() -> Vec<ComponentInfo> {
     vec![
         ComponentInfo {
-            id: "d2o.transform",
+            id: "hydro.transform",
             version: 1,
             name: TransformData::NAME,
             title: "Transform",
@@ -323,7 +323,7 @@ fn build() -> Vec<ComponentInfo> {
             ],
         },
         ComponentInfo {
-            id: "d2o.mesh_renderer",
+            id: "hydro.mesh_renderer",
             version: 1,
             name: MeshRendererData::NAME,
             title: "Mesh Renderer",
@@ -361,7 +361,7 @@ fn build() -> Vec<ComponentInfo> {
             ],
         },
         ComponentInfo {
-            id: "d2o.camera",
+            id: "hydro.camera",
             version: 1,
             name: CameraData::NAME,
             title: "Camera",
@@ -385,7 +385,7 @@ fn build() -> Vec<ComponentInfo> {
             ],
         },
         ComponentInfo {
-            id: "d2o.directional_light",
+            id: "hydro.directional_light",
             version: 1,
             name: DirectionalLightData::NAME,
             title: "Directional Light",
@@ -416,7 +416,7 @@ fn build() -> Vec<ComponentInfo> {
             ],
         },
         ComponentInfo {
-            id: "d2o.collider",
+            id: "hydro.collider",
             version: 1,
             name: ColliderData::NAME,
             title: "Collider",
@@ -489,7 +489,7 @@ fn build() -> Vec<ComponentInfo> {
             ],
         },
         ComponentInfo {
-            id: "d2o.rigid_body",
+            id: "hydro.rigid_body",
             version: 1,
             name: RigidBodyData::NAME,
             title: "Rigid Body",
@@ -521,7 +521,7 @@ fn build() -> Vec<ComponentInfo> {
             )],
         },
         ComponentInfo {
-            id: "d2o.health",
+            id: "hydro.health",
             version: 1,
             name: HealthData::NAME,
             title: "Health",
@@ -621,7 +621,7 @@ fn build() -> Vec<ComponentInfo> {
             ],
         },
         ComponentInfo {
-            id: "d2o.character_motor",
+            id: "hydro.character_motor",
             version: 1,
             name: CharacterMotorData::NAME,
             title: "Character Motor",
@@ -678,7 +678,7 @@ fn build() -> Vec<ComponentInfo> {
             ],
         },
         ComponentInfo {
-            id: "d2o.player_input",
+            id: "hydro.player_input",
             version: 1,
             name: PlayerInputData::NAME,
             title: "Player Input",
@@ -698,7 +698,7 @@ fn build() -> Vec<ComponentInfo> {
             fields: vec![],
         },
         ComponentInfo {
-            id: "d2o.first_person_camera",
+            id: "hydro.first_person_camera",
             version: 1,
             name: FirstPersonCameraData::NAME,
             title: "First Person Camera",
@@ -745,7 +745,7 @@ fn build() -> Vec<ComponentInfo> {
         death_action(),
         interactable(),
         ComponentInfo {
-            id: "d2o.kill_zone",
+            id: "hydro.kill_zone",
             version: 1,
             name: KillZoneData::NAME,
             title: "Kill Zone",
@@ -781,7 +781,7 @@ fn build() -> Vec<ComponentInfo> {
             ), affects()],
         },
         ComponentInfo {
-            id: "d2o.checkpoint",
+            id: "hydro.checkpoint",
             version: 1,
             name: CheckpointData::NAME,
             title: "Checkpoint",
@@ -910,7 +910,7 @@ fn weapon() -> ComponentInfo {
             },
         ],
         ..behavior(
-            "d2o.weapon",
+            "hydro.weapon",
             WeaponData::NAME,
             "Weapon",
             "Combat",
@@ -961,7 +961,7 @@ fn contact_damage() -> ComponentInfo {
             affects(),
         ],
         ..behavior(
-            "d2o.contact_damage",
+            "hydro.contact_damage",
             ContactDamageData::NAME,
             "Contact Damage",
             "Combat",
@@ -1005,7 +1005,7 @@ fn death_action() -> ComponentInfo {
             )
         }],
         ..behavior(
-            "d2o.death_action",
+            "hydro.death_action",
             DeathActionData::NAME,
             "Death Action",
             "Combat",
@@ -1044,7 +1044,7 @@ fn interactable() -> ComponentInfo {
             "The player used it, or a character walked into it.",
         )],
         ..behavior(
-            "d2o.interactable",
+            "hydro.interactable",
             InteractableData::NAME,
             "Interactable",
             "Gameplay",
@@ -1077,7 +1077,7 @@ fn first_person_controller() -> ComponentInfo {
     ));
 
     ComponentInfo {
-        id: "d2o.first_person_controller",
+        id: "hydro.first_person_controller",
         version: 1,
         name: FirstPersonControllerData::NAME,
         title: "First Person Controller",
@@ -1386,7 +1386,7 @@ fn third_person_camera() -> ComponentInfo {
                 .help("How far the view can look down from above the target."),
         ],
         ..behavior(
-            "d2o.third_person_camera",
+            "hydro.third_person_camera",
             ThirdPersonCameraData::NAME,
             "Third Person Camera",
             "Camera",
@@ -1414,7 +1414,7 @@ fn top_down_camera() -> ComponentInfo {
                 .help("How fast the camera catches up with the target. Higher is tighter."),
         ],
         ..behavior(
-            "d2o.top_down_camera",
+            "hydro.top_down_camera",
             TopDownCameraData::NAME,
             "Top Down Camera",
             "Camera",
@@ -1450,7 +1450,7 @@ fn aim_controller() -> ComponentInfo {
                 .help("Fastest turn, per second."),
         ],
         ..behavior(
-            "d2o.aim_controller",
+            "hydro.aim_controller",
             AimControllerData::NAME,
             "Aim Controller",
             "Movement",
@@ -1510,7 +1510,7 @@ fn score() -> ComponentInfo {
             },
         ],
         ..behavior(
-            "d2o.score",
+            "hydro.score",
             ScoreData::NAME,
             "Score",
             "Gameplay",
@@ -1541,7 +1541,7 @@ fn collectible() -> ComponentInfo {
             "A character touched it. Sent once.",
         )],
         ..behavior(
-            "d2o.collectible",
+            "hydro.collectible",
             CollectibleData::NAME,
             "Collectible",
             "Gameplay",
@@ -1604,7 +1604,7 @@ fn timer() -> ComponentInfo {
             ),
         ],
         ..behavior(
-            "d2o.timer",
+            "hydro.timer",
             TimerData::NAME,
             "Timer",
             "Gameplay",
@@ -1637,6 +1637,30 @@ pub fn components() -> &'static [ComponentInfo] {
 
 pub fn component(name: &str) -> Option<&'static ComponentInfo> {
     components().iter().find(|info| info.name == name)
+}
+
+/// Prefix of the public identifiers of the built-in components.
+pub const ID_PREFIX: &str = "hydro.";
+
+/// Prefix the identifiers had before Hydro became the public name, when
+/// the engine was public as D2O. Still read, never written.
+pub const LEGACY_ID_PREFIX: &str = "d2o.";
+
+/// The current form of a component identifier: `d2o.health` becomes
+/// `hydro.health`; anything else is returned as it is.
+pub fn migrate_id(id: &str) -> std::borrow::Cow<'_, str> {
+    match id.strip_prefix(LEGACY_ID_PREFIX) {
+        Some(rest) => format!("{ID_PREFIX}{rest}").into(),
+        None => id.into(),
+    }
+}
+
+/// The component with this stable identifier, in its current or its
+/// former form. What reads identifiers written by someone else (a script,
+/// a package) goes through here, so that an old one still works.
+pub fn component_by_id(id: &str) -> Option<&'static ComponentInfo> {
+    let id = migrate_id(id);
+    components().iter().find(|info| info.id == id)
 }
 
 /// The object references of a scene that cannot be followed: a required
@@ -1824,14 +1848,65 @@ mod tests {
     fn identifiers_are_stable_unique_and_namespaced() {
         let mut seen = std::collections::HashSet::new();
         for info in components() {
-            assert!(info.id.starts_with("d2o."), "{}", info.id);
+            assert!(info.id.starts_with("hydro."), "{}", info.id);
             assert!(info.version >= 1);
             assert!(seen.insert(info.id), "{} is used twice", info.id);
             for signal in info.events.iter().chain(&info.actions) {
                 assert!(!signal.id.is_empty() && !signal.label.is_empty());
             }
         }
-        assert_eq!(component("Health").unwrap().id, "d2o.health");
+        assert_eq!(component("Health").unwrap().id, "hydro.health");
+    }
+
+    #[test]
+    fn a_former_identifier_finds_the_same_component() {
+        let health = component("Health").unwrap();
+        assert_eq!(component_by_id("hydro.health"), Some(health));
+        assert_eq!(component_by_id("d2o.health"), Some(health));
+        assert_eq!(
+            migrate_id("d2o.first_person_controller"),
+            "hydro.first_person_controller"
+        );
+        // Already current, or not ours: left as it is, so migrating twice changes nothing.
+        assert_eq!(migrate_id("hydro.health"), "hydro.health");
+        assert_eq!(migrate_id("acme.jetpack"), "acme.jetpack");
+        assert_eq!(migrate_id(&migrate_id("d2o.score")), "hydro.score");
+        assert!(component_by_id("d2o.mystery").is_none());
+        for info in components() {
+            let former = info.id.replacen(ID_PREFIX, LEGACY_ID_PREFIX, 1);
+            assert_eq!(
+                component_by_id(&former).map(|found| found.name),
+                Some(info.name)
+            );
+        }
+    }
+
+    #[test]
+    fn no_shipped_file_carries_a_former_public_identifier() {
+        // Scenes store component names, not identifiers: nothing on disk
+        // needs migrating. This keeps it true for every file the engine ships.
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut files = Vec::new();
+        let mut pending = vec![
+            root.join("templates"),
+            root.join("examples"),
+            root.join("benchmarks"),
+        ];
+        while let Some(folder) = pending.pop() {
+            for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else if path.extension().is_some_and(|ext| ext == "json") {
+                    files.push(path);
+                }
+            }
+        }
+        assert!(files.len() >= 10, "{} files", files.len());
+        for path in files {
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(!text.to_lowercase().contains("d2o"), "{}", path.display());
+        }
     }
 
     #[test]

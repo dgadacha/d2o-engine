@@ -1,6 +1,6 @@
 # Third Person Camera
 
-Identifiant : `d2o.third_person_camera`, version 1. Catégorie : Camera.
+Identifiant : `hydro.third_person_camera`, version 1. Catégorie : Camera.
 
 Tourne autour d'une cible, par-derrière, à la souris. Elle se rapproche plutôt que de traverser un mur. Elle a besoin d'un composant Camera sur le même objet et ne cohabite ni avec First Person Camera ni avec Top Down Camera.
 

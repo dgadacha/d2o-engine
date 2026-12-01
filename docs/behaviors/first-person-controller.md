@@ -1,6 +1,6 @@
 # First Person Controller
 
-Identifiant : `d2o.first_person_controller`, version 1. Catégorie : Movement.
+Identifiant : `hydro.first_person_controller`, version 1. Catégorie : Movement.
 
 Un personnage en vue subjective complet sur un seul objet : il lit le clavier et la souris, déplace l'objet avec sa propre capsule et pilote la caméra qu'on lui donne. On part d'un preset, puis on règle.
 

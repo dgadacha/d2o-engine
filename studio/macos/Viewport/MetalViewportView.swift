@@ -63,7 +63,7 @@ final class MetalViewportView: NSView {
 
     var isAttached: Bool { attachedSize != nil }
 
-    /// An orange frame around the viewport while the game runs.
+    /// A frame in the brand color around the viewport while the game runs.
     var showsPlayFrame = false {
         didSet {
             guard showsPlayFrame != oldValue else { return }

@@ -44,7 +44,7 @@ final class WorkspaceWindowController: NSWindowController, NSWindowDelegate, NST
 
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
-        window.title = model.projectName ?? "D2O Studio"
+        window.title = model.projectName ?? "Hydro Studio"
         window.subtitle = model.snapshot?.scene.name ?? ""
         window.representedURL = model.projectURL
         window.contentViewController = split

@@ -8,13 +8,16 @@ final class DesignTokenTests: XCTestCase {
             (DS.Color.textPrimary, DS.Color.window), (DS.Color.textPrimary, DS.Color.panel),
             (DS.Color.textSecondary, DS.Color.window), (DS.Color.textSecondary, DS.Color.panel),
             (DS.Color.onBrandAccent, DS.Color.brandAccent),
+            // Live values are written in the brand color on the panels.
+            (DS.Color.brandAccent, DS.Color.panel), (DS.Color.brandAccent, DS.Color.window),
+            (DS.Color.textPrimary, DS.Color.brandAccentSubtle),
         ] {
             XCTAssertGreaterThanOrEqual(DS.contrast(text.light, surface.light), 4.5)
             XCTAssertGreaterThanOrEqual(DS.contrast(text.dark, surface.dark), 4.5)
         }
     }
 
-    func testWhiteOnDarkModeOrangeIsNotReadable() {
+    func testWhiteOnDarkModeAccentIsNotReadable() {
         // The reason `onBrandAccent` is dark in dark mode.
         XCTAssertLessThan(DS.contrast(0xFFFFFF, DS.Color.brandAccent.dark), 3.0)
     }
@@ -627,7 +630,7 @@ final class CatalogTests: XCTestCase {
     func testBehaviorMetadataAndSynonymSearch() throws {
         let json = """
             {"version":2,"components":[
-              {"id":"d2o.health","version":1,"name":"Health","title":"Health","category":"Combat","description":"Hit points.",
+              {"id":"hydro.health","version":1,"name":"Health","title":"Health","category":"Combat","description":"Hit points.",
                "default":{"max":100},"requires":[],"removable":true,"behavior":true,"synonyms":["hp","life"],
                "fields":[{"path":["max"],"label":"Maximum","kind":"number","unit":"","min":0.001}],
                "live":[{"key":"current","label":"Current","unit":""}],
@@ -637,7 +640,7 @@ final class CatalogTests: XCTestCase {
             """
         let catalog = try ComponentCatalog.decode(json)
         let health = try XCTUnwrap(catalog.component("Health"))
-        XCTAssertEqual(health.stableID, "d2o.health")
+        XCTAssertEqual(health.stableID, "hydro.health")
         XCTAssertTrue(health.behavior)
         XCTAssertEqual(health.live.map(\.key), ["current"])
         XCTAssertEqual(health.events.map(\.id), ["died"])
@@ -721,6 +724,39 @@ final class CatalogTests: XCTestCase {
         XCTAssertTrue(add.contains(#""targetComponent":"Score""#) && add.contains(#""amount":3"#), add)
         let remove = try SceneTransaction("Unlink", [.removeBinding(object, index: 2)]).json()
         XCTAssertTrue(remove.contains(#""type":"removeBinding""#) && remove.contains(#""index":2"#), remove)
+    }
+
+    func testSettingsOfD2OStudioAreTakenOverOnceWithoutReplacingAny() throws {
+        let legacyName = "hydro-migration-legacy-\(UUID().uuidString)"
+        let currentName = "hydro-migration-current-\(UUID().uuidString)"
+        let legacy = try XCTUnwrap(UserDefaults(suiteName: legacyName))
+        let current = try XCTUnwrap(UserDefaults(suiteName: currentName))
+        defer {
+            UserDefaults.standard.removePersistentDomain(forName: legacyName)
+            UserDefaults.standard.removePersistentDomain(forName: currentName)
+        }
+        legacy.set("/Users/me/Games", forKey: "lastProjectLocation")
+        legacy.set("dark", forKey: "appearance")
+        legacy.set(Data("recents".utf8), forKey: "recentProjects")
+        current.set("light", forKey: "appearance")
+
+        let copied = PreferenceMigration.run(from: legacy.dictionaryRepresentation().filter { ["lastProjectLocation", "appearance", "recentProjects"].contains($0.key) }, into: current)
+        XCTAssertEqual(copied, ["lastProjectLocation", "recentProjects"])
+        XCTAssertEqual(current.string(forKey: "lastProjectLocation"), "/Users/me/Games")
+        XCTAssertEqual(current.data(forKey: "recentProjects"), Data("recents".utf8))
+        XCTAssertEqual(current.string(forKey: "appearance"), "light", "a setting already there is kept")
+        XCTAssertEqual(legacy.string(forKey: "appearance"), "dark", "the old settings are not touched")
+
+        // Once only: a later change of the old settings is not copied again.
+        legacy.set("/elsewhere", forKey: "lastProjectLocation")
+        current.removeObject(forKey: "lastProjectLocation")
+        XCTAssertEqual(PreferenceMigration.run(from: ["lastProjectLocation": "/elsewhere"], into: current), [])
+        XCTAssertNil(current.string(forKey: "lastProjectLocation"))
+        // Nothing to take over: done all the same.
+        let fresh = try XCTUnwrap(UserDefaults(suiteName: currentName + "-fresh"))
+        defer { UserDefaults.standard.removePersistentDomain(forName: currentName + "-fresh") }
+        XCTAssertEqual(PreferenceMigration.run(from: nil, into: fresh), [])
+        XCTAssertTrue(fresh.bool(forKey: PreferenceMigration.doneKey))
     }
 
     func testSharedValue() {
@@ -843,7 +879,9 @@ final class GameExporterTests: XCTestCase {
                 from: Data(contentsOf: app.appendingPathComponent("Contents/Info.plist")), format: nil) as? [String: Any])
         XCTAssertEqual(plist["CFBundleExecutable"] as? String, "my-ile")
         XCTAssertEqual(plist["CFBundleName"] as? String, "My Île")
-        XCTAssertEqual(plist["CFBundleIdentifier"] as? String, "com.d2o.game.my-ile")
+        XCTAssertEqual(plist["CFBundleIdentifier"] as? String, "com.hydro.game.my-ile")
+        XCTAssertEqual(plist["HydroExportedGame"] as? Bool, true)
+        XCTAssertNil(plist["D2OExportedGame"], "a new export carries only the current key")
         // The project is untouched and no staging folder is left.
         XCTAssertTrue(exists(project, ".DS_Store"))
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.contains(".exporting-") }, [])
@@ -863,6 +901,25 @@ final class GameExporterTests: XCTestCase {
             XCTAssertEqual(error as? ExportError, .destinationTaken(foreign))
         }
         XCTAssertTrue(exists(foreign, "Contents/keep.txt"))
+    }
+
+    /// A game exported when the app was public as D2O Studio is still
+    /// recognised as one of ours, and can be exported over.
+    func testAGameExportedByD2OStudioIsReplacedByANewExport() throws {
+        let old = folder.appendingPathComponent("Old Game.app")
+        try FileManager.default.createDirectory(at: old.appendingPathComponent("Contents/MacOS"), withIntermediateDirectories: true)
+        let legacy: [String: Any] = ["CFBundleIdentifier": "com.d2o.game.old-game", "D2OExportedGame": true]
+        try PropertyListSerialization.data(fromPropertyList: legacy, format: .xml, options: 0)
+            .write(to: old.appendingPathComponent("Contents/Info.plist"))
+        XCTAssertTrue(GameExporter.isExportedGame(old))
+        try GameExporter.export(project: project, to: old, runtime: runtime) { _ in }
+        let plist = try XCTUnwrap(
+            PropertyListSerialization.propertyList(
+                from: Data(contentsOf: old.appendingPathComponent("Contents/Info.plist")), format: nil) as? [String: Any])
+        // Replaced: the identifier now comes from the project, under the Hydro prefix.
+        XCTAssertEqual(plist["CFBundleIdentifier"] as? String, "com.hydro.game.my-ile")
+        XCTAssertEqual(plist["HydroExportedGame"] as? Bool, true)
+        XCTAssertNil(plist["D2OExportedGame"])
     }
 
     func testExportFailsCleanly() throws {

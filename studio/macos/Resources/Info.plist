@@ -3,13 +3,15 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>D2O Studio</string>
+    <string>Hydro Studio</string>
     <key>CFBundleDisplayName</key>
-    <string>D2O Studio</string>
+    <string>Hydro Studio</string>
     <key>CFBundleIdentifier</key>
-    <string>com.deedoolabs.d2o.studio</string>
+    <string>com.deedoolabs.hydro.studio</string>
     <key>CFBundleExecutable</key>
-    <string>D2OStudio</string>
+    <string>HydroStudio</string>
+    <key>NSAccentColorName</key>
+    <string>AccentColor</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundlePackageType</key>

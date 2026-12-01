@@ -21,7 +21,7 @@ public enum AssetError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .unsupported(let name):
-            "“\(name)” cannot be imported. D2O Studio imports binary glTF models (.glb). A .gltf file keeps its data in separate files: export it as .glb first."
+            "“\(name)” cannot be imported. Hydro Studio imports binary glTF models (.glb). A .gltf file keeps its data in separate files: export it as .glb first."
         case .unreadable(let name):
             "“\(name)” could not be read."
         }

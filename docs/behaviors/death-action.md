@@ -1,6 +1,6 @@
 # Death Action
 
-Identifiant : `d2o.death_action`, version 1. Catégorie : Combat.
+Identifiant : `hydro.death_action`, version 1. Catégorie : Combat.
 
 Ce qui arrive à l'objet quand son Health tombe à zéro. Il a besoin de Health sur le même objet.
 

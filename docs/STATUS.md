@@ -12,9 +12,9 @@ Depuis la racine du dépôt :
 | --- | --- |
 | Construire D2O Studio (debug) | `scripts/build-studio.sh` |
 | Construire D2O Studio (release) | `scripts/build-studio.sh release` |
-| Lancer Studio | `open "dist/D2O Studio.app"` |
-| Ouvrir Studio sur l'exemple | `"dist/D2O Studio.app/Contents/MacOS/D2OStudio" --project examples/basic-scene` |
-| Auto-test de Studio | `"dist/D2O Studio.app/Contents/MacOS/D2OStudio" --project examples/basic-scene --self-test "$PWD/artifacts/studio-selftest.json"` |
+| Lancer Studio | `open "dist/Hydro Studio.app"` |
+| Ouvrir Studio sur l'exemple | `"dist/Hydro Studio.app/Contents/MacOS/HydroStudio" --project examples/basic-scene` |
+| Auto-test de Studio | `"dist/Hydro Studio.app/Contents/MacOS/HydroStudio" --project examples/basic-scene --self-test "$PWD/artifacts/studio-selftest.json"` |
 | Tests Swift | `scripts/build-studio.sh test` |
 | Tests Rust | `cargo test --workspace` |
 | Mémoire de Studio par catégorie | `scripts/measure-memory.sh [projet]` |
@@ -156,7 +156,7 @@ Essais de M1 sur la mémoire, écran intégré seul : ombres de l'éditeur à 10
 ### À vérifier à la main
 
 0. Lancer `scripts/measure-memory.sh` à plusieurs moments de la journée et noter ce qui diffère quand la mesure passe de 350 à 550 Mo.
-1. `open "dist/D2O Studio.app"` : Welcome apparaît avec l'icône. Créer un projet avec New Project…, puis le rouvrir depuis les récents par double-clic.
+1. `open "dist/Hydro Studio.app"` : Welcome apparaît avec l'icône. Créer un projet avec New Project…, puis le rouvrir depuis les récents par double-clic.
 2. Regarder la barre d'outils : trois boutons aux icônes lisibles. Cliquer chacun, puis chaque élément des menus File et View.
 3. ⌘K, taper quelques lettres, flèches haut et bas, Entrée, Échap.
 4. ⌘0, ⌥⌘0, ⇧⌘Y, ⇧⌘N, ⌘O, ⇧⌘W, ⌘,.

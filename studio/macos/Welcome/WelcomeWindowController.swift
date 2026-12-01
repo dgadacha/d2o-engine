@@ -18,7 +18,7 @@ final class WelcomeWindowController: NSWindowController {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 760, height: 460),
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
-        window.title = "Welcome to D2O Studio"
+        window.title = "Welcome to Hydro Studio"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
@@ -69,7 +69,7 @@ struct WelcomeView: View {
             Spacer()
             BrandMark()
             VStack(spacing: DS.Space.xs) {
-                Text("D2O Studio").font(DS.Font.welcomeTitle)
+                Text("Hydro Studio").font(DS.Font.welcomeTitle)
                 Text("Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "development")")
                     .font(DS.Font.secondary)
                     .foregroundStyle(DS.Color.textSecondary.color)

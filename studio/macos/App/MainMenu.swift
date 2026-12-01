@@ -49,7 +49,7 @@ final class MainMenuBuilder: NSObject, NSMenuDelegate {
 
     func install() {
         let main = NSMenu()
-        let appName = "D2O Studio"
+        let appName = "Hydro Studio"
 
         let app = submenu(main, appName)
         app.addItem(standard("About \(appName)", #selector(NSApplication.orderFrontStandardAboutPanel(_:))))

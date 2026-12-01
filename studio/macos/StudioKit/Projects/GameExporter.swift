@@ -10,11 +10,11 @@ public enum ExportError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .runtimeMissing:
-            "This copy of D2O Studio has no game runtime inside, so it cannot export. Build Studio with “scripts/build-studio.sh release”."
+            "This copy of Hydro Studio has no game runtime inside, so it cannot export. Build Studio with “scripts/build-studio.sh release”."
         case .projectBroken(let reason):
             "The project cannot be exported: \(reason)"
         case .destinationTaken(let url):
-            "“\(url.lastPathComponent)” already exists and is not a game exported by D2O Studio. Nothing was replaced; choose another name."
+            "“\(url.lastPathComponent)” already exists and is not a game exported by Hydro Studio. Nothing was replaced; choose another name."
         case .notWritable(let folder):
             "You don’t have permission to write in “\(folder.lastPathComponent)”. Choose another location."
         case .signingFailed(let detail):
@@ -35,7 +35,12 @@ public enum ExportError: LocalizedError, Equatable {
 public enum GameExporter {
     /// Key written in Info.plist: lets a later export recognise, and replace,
     /// an application it made itself.
-    public static let markerKey = "D2OExportedGame"
+    public static let markerKey = "HydroExportedGame"
+    /// The key games exported by D2O Studio, the former public name, carry.
+    /// Still recognised, so that such a game can be exported over.
+    public static let legacyMarkerKeys = ["D2OExportedGame"]
+    /// Start of the bundle identifier of an exported game.
+    public static let bundlePrefix = "com.hydro.game."
     public static let projectFolder = "project"
 
     /// Name of the executable and of the bundle identifier for a game name.
@@ -54,7 +59,7 @@ public enum GameExporter {
         guard let data = try? Data(contentsOf: url.appendingPathComponent("Contents/Info.plist")),
             let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
         else { return false }
-        return plist[markerKey] as? Bool == true
+        return ([markerKey] + legacyMarkerKeys).contains { plist[$0] as? Bool == true }
     }
 
     /// Exports `project` to `destination` (a path ending in `.app`).
@@ -88,7 +93,7 @@ public enum GameExporter {
             let plist: [String: Any] = [
                 "CFBundleName": manifest.name,
                 "CFBundleDisplayName": manifest.name,
-                "CFBundleIdentifier": "com.d2o.game.\(executable)",
+                "CFBundleIdentifier": bundlePrefix + executable,
                 "CFBundleExecutable": executable,
                 "CFBundlePackageType": "APPL",
                 "CFBundleShortVersionString": "1.0",

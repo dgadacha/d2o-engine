@@ -38,10 +38,12 @@ if [ -f "$BINARY" ] && [ "$LIB_DIR/libengine_ffi.a" -nt "$BINARY" ]; then
 fi
 swift build -c "$CONFIG" -Xlinker "-L$LIB_DIR"
 
-APP="$ROOT/dist/D2O Studio.app"
+# Public name of the app; D2O stays the internal code name.
+APP="$ROOT/dist/Hydro Studio.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
-cp "$BINARY" "$APP/Contents/MacOS/D2OStudio"
+# The Swift target keeps its internal name; the shipped executable is public.
+cp "$BINARY" "$APP/Contents/MacOS/HydroStudio"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 # The game runtime, copied into every exported game. Only the release
 # runtime is shipped: a debug one would be several hundred megabytes.
@@ -65,6 +67,11 @@ for SIZE in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$(dirname "$ICONSET")"
+# Accent color of the native controls (buttons, checkboxes, selection):
+# glacier blue, dark enough in dark mode for the white text macOS puts on it.
+# macOS uses it when the system accent is set to Multicolor.
+xcrun actool Resources/Assets.xcassets --compile "$APP/Contents/Resources" --platform macosx \
+  --minimum-deployment-target 14.0 --output-partial-info-plist "$(mktemp -d)/assets.plist" >/dev/null
 cp -R "$ROOT/templates" "$APP/Contents/Resources/Templates"
 # Ad-hoc signature so that macOS runs the bundle locally. Not a Developer ID.
 codesign --force --sign - "$APP" >/dev/null 2>&1

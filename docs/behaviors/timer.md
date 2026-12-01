@@ -1,6 +1,6 @@
 # Timer
 
-Identifiant : `d2o.timer`, version 1. Catégorie : Gameplay.
+Identifiant : `hydro.timer`, version 1. Catégorie : Gameplay.
 
 Compte le temps de jeu et annonce une fois qu'il a fini.
 

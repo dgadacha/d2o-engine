@@ -609,7 +609,8 @@ const AXIS_COLORS: [Color; 3] = [
     Color::srgb(0.25, 0.48, 0.96),
 ];
 const ACTIVE_COLOR: Color = Color::srgb(1.0, 0.86, 0.2);
-const SELECTION_COLOR: Color = Color::srgb(1.0, 0.4, 0.2);
+/// Hydro glacier blue, #38BDF8.
+const SELECTION_COLOR: Color = Color::srgb(0.22, 0.741, 0.973);
 const GRID_COLOR: Color = Color::srgba(0.5, 0.5, 0.5, 0.35);
 
 #[allow(clippy::too_many_arguments)]

@@ -1,6 +1,6 @@
 # Score
 
-Identifiant : `d2o.score`, version 1. Catégorie : Gameplay.
+Identifiant : `hydro.score`, version 1. Catégorie : Gameplay.
 
 Un nombre entier qui compte quelque chose : points, pièces, ennemis. Il ne fait rien seul : d'autres comportements lui ajoutent par des [liaisons](links.md).
 

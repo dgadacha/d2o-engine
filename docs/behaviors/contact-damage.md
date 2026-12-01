@@ -1,6 +1,6 @@
 # Contact Damage
 
-Identifiant : `d2o.contact_damage`, version 1. Catégorie : Combat.
+Identifiant : `hydro.contact_damage`, version 1. Catégorie : Combat.
 
 Blesse ce qui reste dans son volume : des pics, de la lave. Son collider devient un déclencheur. Il a besoin d'un Collider et ne cohabite pas avec Character Motor, First Person Controller, Kill Zone, Checkpoint ni Collectible.
 

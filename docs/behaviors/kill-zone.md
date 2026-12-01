@@ -1,6 +1,6 @@
 # Kill Zone
 
-Identifiant : `d2o.kill_zone`, version 1. Catégorie : World.
+Identifiant : `hydro.kill_zone`, version 1. Catégorie : World.
 
 Un volume où un personnage ne doit pas rester : un trou, le vide sous un niveau. Il a besoin d'un Collider, qui devient un déclencheur : la zone se traverse, même si « Sensor » n'est pas coché.
 

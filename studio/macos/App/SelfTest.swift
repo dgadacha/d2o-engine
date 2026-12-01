@@ -400,7 +400,7 @@ final class SelfTest {
             "the engine's catalog decodes: components, behaviors and object references",
             catalog.components.count >= 10 && catalog.component("Health")?.behavior == true
                 && catalog.component("FirstPersonCamera")?.fields.first?.kind == .object(required: true)
-                && catalog.component("Health")?.stableID == "d2o.health" && catalog.component("Transform")?.behavior == false,
+                && catalog.component("Health")?.stableID == "hydro.health" && catalog.component("Transform")?.behavior == false,
             "\(catalog.components.map(\.name))")
 
         // Scene model read from the engine.
@@ -473,6 +473,32 @@ final class SelfTest {
         check(
             "every command has a menu item and every menu command exists", inMenus == registered,
             "missing \(registered.subtracting(inMenus).sorted()), unknown \(inMenus.subtracting(registered).sorted())")
+
+        // The public name is Hydro; D2O stays the internal code name and must not show.
+        let titles = items.map(\.title) + [NSApp.mainMenu?.items.first?.submenu?.title ?? ""]
+        let bundleName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String
+        check(
+            "the app shows the name Hydro Studio and never D2O",
+            bundleName == "Hydro Studio" && titles.contains("About Hydro Studio") && titles.contains("Quit Hydro Studio")
+                && !titles.contains { $0.contains("D2O") },
+            "bundle name \(bundleName ?? "none"), titles with D2O: \(titles.filter { $0.contains("D2O") })")
+        // The accent of the native controls, from the asset catalog: glacier blue.
+        func accent(_ appearance: NSAppearance.Name) -> UInt32? {
+            guard let color = NSColor(named: "AccentColor") else { return nil }
+            var value: UInt32?
+            NSAppearance(named: appearance)?.performAsCurrentDrawingAppearance {
+                guard let rgb = color.usingColorSpace(.sRGB) else { return }
+                value = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]
+                    .reduce(UInt32(0)) { $0 << 8 | UInt32(($1 * 255).rounded()) }
+            }
+            return value
+        }
+        let lightAccent = accent(.aqua), darkAccent = accent(.darkAqua)
+        check(
+            "the app declares a glacier blue accent for the native controls",
+            Bundle.main.object(forInfoDictionaryKey: "NSAccentColorName") as? String == "AccentColor"
+                && lightAccent == 0x0369A1 && darkAccent == 0x0284C7,
+            String(format: "light #%06X, dark #%06X", lightAccent ?? 0, darkAccent ?? 0))
         let keys = items.filter { !$0.keyEquivalent.isEmpty }
             .map { "\($0.keyEquivalentModifierMask.rawValue)+\($0.keyEquivalent)" }
         check("no two menu items share a shortcut", Set(keys).count == keys.count, "\(keys.count) shortcuts")
@@ -573,6 +599,7 @@ final class SelfTest {
                 && !commands.isEnabled("file.closeProject"),
             controller.recents.first?.path ?? "no recent")
         let welcomeWindow = NSApp.windows.first { $0.title.hasPrefix("Welcome") }
+        check("the Welcome window greets with Hydro Studio", welcomeWindow?.title == "Welcome to Hydro Studio", welcomeWindow?.title ?? "none")
         savePicture(of: welcomeWindow, named: "studio-welcome.png")
         commands.perform("file.newProject")
         await pause(0.8)

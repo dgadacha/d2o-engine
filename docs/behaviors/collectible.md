@@ -1,6 +1,6 @@
 # Collectible
 
-Identifiant : `d2o.collectible`, version 1. Catégorie : Gameplay.
+Identifiant : `hydro.collectible`, version 1. Catégorie : Gameplay.
 
 Un objet qu'un personnage ramasse en le touchant. Son collider devient un déclencheur. Il a besoin d'un Collider et ne cohabite pas avec Character Motor, First Person Controller, Kill Zone ni Checkpoint.
 

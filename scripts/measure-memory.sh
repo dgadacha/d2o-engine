@@ -8,7 +8,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT="${1:-$ROOT/examples/basic-scene}"
 WAIT="${2:-8}"
-"$ROOT/dist/D2O Studio.app/Contents/MacOS/D2OStudio" --project "$PROJECT" >/dev/null 2>&1 &
+"$ROOT/dist/Hydro Studio.app/Contents/MacOS/HydroStudio" --project "$PROJECT" >/dev/null 2>&1 &
 PID=$!
 trap 'kill $PID 2>/dev/null || true' EXIT
 sleep "$WAIT"
