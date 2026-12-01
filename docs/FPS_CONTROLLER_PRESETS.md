@@ -1,3 +1,5 @@
+> Note du 2026-12-01 : seul le preset Modern est disponible pour l'instant. Tactical, Arena, Realistic et Retro restent dans le menu avec la mention « Coming Soon », sans pouvoir être choisis ; leurs valeurs restent dans le moteur et une scène qui en utilise déjà un continue de fonctionner. Voir la stratégie dans `docs/PLAN.md`.
+
 # D2O Engine — First Person Controller
 
 ## Objectif

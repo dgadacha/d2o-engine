@@ -56,6 +56,15 @@ impl FirstPersonPreset {
             Self::Custom => "Custom",
         }
     }
+
+    /// Whether the preset can be chosen today. The others are announced as
+    /// coming soon: their values stay in the table, and a scene that already
+    /// uses one keeps working, but it cannot be chosen in the editor. Only
+    /// Modern is supported while the First Person template is being
+    /// validated (docs/PLAN.md).
+    pub fn is_available(self) -> bool {
+        matches!(self, Self::Modern | Self::Custom)
+    }
 }
 
 /// How the speed on the ground plane follows what the player asks.

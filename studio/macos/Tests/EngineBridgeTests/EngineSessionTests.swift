@@ -154,6 +154,12 @@ final class EngineSessionTests: XCTestCase {
         XCTAssertEqual(controller.groups[0].fields.map(\.label), ["Preset", "Camera"])
         guard case .choice(let options) = controller.fields[0].kind else { return XCTFail("a choice") }
         XCTAssertEqual(options.map(\.value), ["tactical", "modern", "arena", "realistic", "retro", "custom"])
+        // Only Modern (and Custom, after a change by hand) can be chosen.
+        XCTAssertEqual(options.filter { !$0.comingSoon }.map(\.value), ["modern", "custom"])
+        XCTAssertEqual(
+            controller.choiceOption(at: ["preset"], value: "retro"),
+            ChoiceOption(value: "retro", label: "Retro", comingSoon: true))
+        XCTAssertEqual(options[2].menuTitle, "Arena — Coming Soon")
         let presets = try XCTUnwrap(controller.presets)
         XCTAssertEqual(presets.values.map(\.label), ["Tactical", "Modern", "Arena", "Realistic", "Retro"])
         XCTAssertEqual(presets.custom, "custom")
@@ -269,18 +275,27 @@ final class EngineSessionTests: XCTestCase {
                 #"{"label":"Add","commands":[{"type":"addComponent","id":"\#(cube)","component":"FirstPersonController"}]}"#)
         XCTAssertEqual(try controller()["preset"] as? String, "modern")
 
-        try set(#"["preset"]"#, #""arena""#, label: "Change Preset")
-        var movement = try XCTUnwrap(try controller()["movement"] as? [String: Any])
-        XCTAssertEqual(movement["walkSpeed"] as? Double, 8)
-        XCTAssertEqual(movement["model"] as? String, "arena")
+        // A preset announced as coming soon is refused, with the reason.
+        XCTAssertThrowsError(try set(#"["preset"]"#, #""arena""#, label: "Change Preset")) { error in
+            XCTAssertTrue("\(error)".contains("coming soon"), "\(error)")
+        }
+        XCTAssertEqual(try controller()["preset"] as? String, "modern")
 
         try set(#"["movement","walkSpeed"]"#, "9", label: "Change Walk Speed")
         XCTAssertEqual(try controller()["preset"] as? String, "custom")
-        XCTAssertEqual(try controller()["basedOn"] as? String, "arena")
+        XCTAssertEqual(try controller()["basedOn"] as? String, "modern")
 
+        // Back to Modern: every value of the preset in one step.
+        try set(#"["preset"]"#, #""modern""#, label: "Change Preset")
+        var movement = try XCTUnwrap(try controller()["movement"] as? [String: Any])
+        XCTAssertEqual(movement["walkSpeed"] as? Double, 5)
+        XCTAssertEqual(try controller()["preset"] as? String, "modern")
+
+        // One undo brings the hand-made value back, one more the whole Modern preset.
         XCTAssertTrue(try session.undo())
-        XCTAssertEqual(try controller()["preset"] as? String, "arena")
-        // One more undo brings the whole Modern preset back.
+        XCTAssertEqual(try controller()["preset"] as? String, "custom")
+        movement = try XCTUnwrap(try controller()["movement"] as? [String: Any])
+        XCTAssertEqual(movement["walkSpeed"] as? Double, 9)
         XCTAssertTrue(try session.undo())
         movement = try XCTUnwrap(try controller()["movement"] as? [String: Any])
         XCTAssertEqual(movement["walkSpeed"] as? Double, 5)

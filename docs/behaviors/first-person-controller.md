@@ -12,6 +12,8 @@ Il apporte sa capsule, son moteur et ses entrées : il ne peut pas cohabiter ave
 
 Tactical, Modern, Arena, Realistic, Retro, et Custom. Modern est la valeur par défaut. Les cinq presets tournent sur le même contrôleur : ce sont seulement des valeurs.
 
+**Depuis le 2026-12-01, seul Modern peut être choisi.** Tactical, Arena, Realistic et Retro sont listés dans le menu avec la mention « Coming Soon » et grisés ; le moteur refuse aussi la commande qui les choisirait, avec la raison. Leurs valeurs restent dans la table : une scène enregistrée avec l'un d'eux s'ouvre, joue et se modifie comme avant, mais **Reset to** ne peut pas y revenir. Custom reste ce qu'il est : l'état après un changement à la main.
+
 - Choisir un preset écrit toutes ses valeurs en une seule étape d'annulation.
 - Changer une de ces valeurs à la main passe le menu sur Custom ; les autres valeurs ne bougent pas.
 - Le menu « … » du composant propose **Reset to** suivi du nom du preset de départ.

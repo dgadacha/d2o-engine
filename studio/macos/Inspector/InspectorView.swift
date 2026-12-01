@@ -182,7 +182,8 @@ private struct ComponentEditor: View {
                                 component: name, path: [presets.field], value: .string(base),
                                 label: "Reset to \(presets.label(base))", on: objects.map(\.id))
                         }
-                        .disabled(current == base)
+                        // A preset announced as coming soon cannot be chosen again.
+                        .disabled(current == base || info?.choiceOption(at: [presets.field], value: base)?.comingSoon == true)
                     }
                     if info != nil {
                         Button("Reset to Defaults") { model.resetComponent(name, on: objects.map(\.id)) }
@@ -483,9 +484,20 @@ private struct FieldEditor: View {
         case .choice(let options):
             let current = shared().value?.string
             PropertyRow(field.label, help: field.help) {
-                Picker(field.label, selection: Binding(get: { current ?? "" }, set: { set([], .string($0)) })) {
+                Picker(
+                    field.label,
+                    selection: Binding(
+                        get: { current ?? "" },
+                        set: { chosen in
+                            // An option announced as coming soon is listed, never chosen.
+                            guard options.first(where: { $0.value == chosen })?.comingSoon != true else { return }
+                            set([], .string(chosen))
+                        })
+                ) {
                     if current == nil { Text("—").tag("") }
-                    ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
+                    ForEach(options, id: \.value) { option in
+                        Text(option.menuTitle).tag(option.value).disabled(option.comingSoon)
+                    }
                 }
                 .labelsHidden()
             }

@@ -358,6 +358,11 @@ impl SceneFile {
                 {
                     set_rotation_degrees(&mut data, &path[1..], value)?;
                 } else {
+                    // An option announced as coming soon cannot be chosen,
+                    // even when a scene already stores it.
+                    if let Some(label) = catalog::coming_soon_choice(component, path, value) {
+                        return Err(format!("{label} is coming soon and cannot be chosen yet."));
+                    }
                     let before = data.clone();
                     set_at_path(&mut data, path, value.clone())?;
                     // Choosing a preset writes its values; changing one of
@@ -1377,23 +1382,16 @@ mod tests {
         assert_eq!(data(&editor)["preset"], "modern");
         assert_eq!(data(&editor)["movement"]["walkSpeed"], 5.0);
 
-        // Choosing a preset: one command, every value of the preset, one undo.
-        let depth = editor.undo_depth();
+        let modern = data(&editor);
+
+        // Writing the same value again, or a value presets do not own, changes nothing.
         editor
-            .transact("Preset", &[set(&["preset"], json!("arena"))])
+            .transact("Same", &[set(&["movement", "walkSpeed"], json!(5))])
             .unwrap();
-        let arena = data(&editor);
-        assert_eq!(editor.undo_depth(), depth + 1);
-        assert_eq!(arena["preset"], "arena");
-        assert_eq!(arena["basedOn"], "arena");
-        assert_eq!(arena["movement"]["walkSpeed"], 8.0);
-        assert_eq!(arena["movement"]["model"], "arena");
-        assert_eq!(arena["jump"]["velocity"], 7.0);
-        assert_eq!(arena["jump"]["autoBunnyHop"], true);
-        assert_eq!(arena["collision"]["stepHeight"], 0.4);
-        assert_eq!(arena["camera"], json!(id(2)), "the camera is kept");
-        assert_eq!(arena["sensitivity"], 1.5);
-        assert_eq!(arena["enabled"], false);
+        editor
+            .transact("Mouse", &[set(&["sensitivity"], json!(1.5))])
+            .unwrap();
+        assert_eq!(data(&editor)["preset"], "modern");
 
         // Changing a value by hand: Custom, and nothing else moves.
         editor
@@ -1401,46 +1399,57 @@ mod tests {
             .unwrap();
         let custom = data(&editor);
         assert_eq!(custom["preset"], "custom");
-        assert_eq!(custom["basedOn"], "arena");
+        assert_eq!(custom["basedOn"], "modern");
         assert_eq!(custom["movement"]["walkSpeed"], 9.0);
-        assert_eq!(custom["jump"], arena["jump"]);
-        assert_eq!(custom["view"], arena["view"]);
+        assert_eq!(custom["jump"], modern["jump"]);
+        assert_eq!(custom["view"], modern["view"]);
 
-        // Writing the same value again, or a value presets do not own, changes nothing.
-        editor.undo();
-        editor
-            .transact("Same", &[set(&["movement", "walkSpeed"], json!(8))])
-            .unwrap();
         editor
             .transact("Mouse", &[set(&["sensitivity"], json!(2))])
             .unwrap();
-        assert_eq!(data(&editor)["preset"], "arena");
-
-        // Custom keeps the values; Reset to Preset is choosing the base again.
-        editor
-            .transact("Custom", &[set(&["preset"], json!("custom"))])
-            .unwrap();
-        assert_eq!(data(&editor)["movement"], arena["movement"]);
         editor
             .transact("Tune", &[set(&["jump", "gravity"], json!(30))])
             .unwrap();
-        editor
-            .transact(
-                "Reset",
-                &[set(&["preset"], data(&editor)["basedOn"].clone())],
-            )
-            .unwrap();
-        assert_eq!(data(&editor)["jump"]["gravity"], 20.0);
-        assert_eq!(data(&editor)["preset"], "arena");
 
-        // One undo brings a whole preset back.
+        // Choosing a preset: one command, every value of the preset, one undo.
+        // Reset to Preset is choosing the base again.
+        let depth = editor.undo_depth();
+        let before = data(&editor);
         editor
-            .transact("Preset", &[set(&["preset"], json!("retro"))])
+            .transact("Reset", &[set(&["preset"], before["basedOn"].clone())])
             .unwrap();
-        assert_eq!(data(&editor)["jump"]["enabled"], false);
+        let chosen = data(&editor);
+        assert_eq!(editor.undo_depth(), depth + 1);
+        assert_eq!(chosen["preset"], "modern");
+        assert_eq!(chosen["basedOn"], "modern");
+        assert_eq!(chosen["movement"], modern["movement"]);
+        assert_eq!(chosen["jump"]["gravity"], 20.0);
+        assert_eq!(chosen["camera"], json!(id(2)), "the camera is kept");
+        assert_eq!(chosen["sensitivity"], 2.0);
+        assert_eq!(chosen["enabled"], false);
+
+        // One undo brings the hand-made values back.
         editor.undo();
-        assert_eq!(data(&editor)["jump"], arena["jump"]);
-        assert_eq!(data(&editor)["preset"], "arena");
+        assert_eq!(data(&editor), before);
+
+        // Custom keeps the values.
+        editor
+            .transact("Custom", &[set(&["preset"], json!("custom"))])
+            .unwrap();
+        assert_eq!(data(&editor)["movement"], before["movement"]);
+
+        // A preset announced as coming soon cannot be chosen, and the refusal
+        // leaves the data and the history as they were.
+        let depth = editor.undo_depth();
+        let kept = data(&editor);
+        for soon in ["tactical", "arena", "realistic", "retro"] {
+            let refused = editor
+                .transact("Preset", &[set(&["preset"], json!(soon))])
+                .unwrap_err();
+            assert!(refused.contains("coming soon"), "{soon}: {refused}");
+        }
+        assert_eq!(data(&editor), kept);
+        assert_eq!(editor.undo_depth(), depth);
 
         // A preset that does not exist, and a value out of range, are refused.
         assert!(
@@ -1453,6 +1462,53 @@ mod tests {
                 .transact("Bad", &[set(&["collision", "crouchHeight"], json!(5))])
                 .is_err()
         );
+    }
+
+    /// A scene saved with a preset that is now announced as coming soon still
+    /// opens and stays editable; only choosing that preset again is refused.
+    #[test]
+    fn a_stored_coming_soon_preset_stays_valid() {
+        const FPC: &str = "FirstPersonController";
+        let set = |path: &[&str], value: Value| SceneCommand::SetProperty {
+            id: id(4),
+            component: FPC.into(),
+            path: path.iter().map(|key| (*key).to_owned()).collect(),
+            value,
+        };
+        let mut editor = crate::SceneEditor::new(scene());
+        editor
+            .transact(
+                "Add",
+                &[SceneCommand::AddComponent {
+                    id: id(4),
+                    component: FPC.into(),
+                    value: Some(json!({"preset": "retro", "basedOn": "retro"})),
+                }],
+            )
+            .unwrap();
+        let data = |editor: &crate::SceneEditor| {
+            editor.scene().object(id(4)).unwrap().components[FPC].clone()
+        };
+        assert_eq!(data(&editor)["preset"], "retro");
+        editor
+            .transact("Mouse", &[set(&["sensitivity"], json!(2))])
+            .unwrap();
+        assert_eq!(data(&editor)["preset"], "retro");
+        editor
+            .transact("Speed", &[set(&["movement", "walkSpeed"], json!(6))])
+            .unwrap();
+        assert_eq!(data(&editor)["preset"], "custom");
+        assert_eq!(data(&editor)["basedOn"], "retro");
+        // Reset to Preset would choose Retro again: refused, Modern is offered.
+        assert!(
+            editor
+                .transact("Reset", &[set(&["preset"], json!("retro"))])
+                .is_err()
+        );
+        editor
+            .transact("Modern", &[set(&["preset"], json!("modern"))])
+            .unwrap();
+        assert_eq!(data(&editor)["movement"]["walkSpeed"], 5.0);
     }
 
     #[test]

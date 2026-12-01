@@ -17,7 +17,7 @@ use crate::components::{
 };
 
 /// Bumped when the shape of the catalog changes.
-pub const CATALOG_VERSION: u32 = 7;
+pub const CATALOG_VERSION: u32 = 8;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -266,6 +266,10 @@ pub enum FieldKind {
 pub struct ChoiceOption {
     pub value: &'static str,
     pub label: &'static str,
+    /// Listed but not selectable yet. A stored value that already uses it
+    /// stays valid; only choosing it is refused.
+    #[serde(rename = "comingSoon", skip_serializing_if = "std::ops::Not::not")]
+    pub coming_soon: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -307,7 +311,31 @@ fn length(min: Option<f64>) -> FieldKind {
 }
 
 fn choice(value: &'static str, label: &'static str) -> ChoiceOption {
-    ChoiceOption { value, label }
+    ChoiceOption {
+        value,
+        label,
+        coming_soon: false,
+    }
+}
+
+/// The label of the option `value` of the choice at `path` of `component`,
+/// when that option is announced as coming soon. Choosing it is refused.
+pub fn coming_soon_choice(component: &str, path: &[String], value: &Value) -> Option<&'static str> {
+    let info = self::component(component)?;
+    let field = info.fields.iter().find(|field| {
+        field
+            .path
+            .iter()
+            .copied()
+            .eq(path.iter().map(String::as_str))
+    })?;
+    let FieldKind::Choice { options } = &field.kind else {
+        return None;
+    };
+    options
+        .iter()
+        .find(|option| option.coming_soon && value.as_str() == Some(option.value))
+        .map(|option| option.label)
 }
 
 fn build() -> Vec<ComponentInfo> {
@@ -1122,7 +1150,10 @@ fn first_person_controller() -> ComponentInfo {
     };
     let mut presets: Vec<ChoiceOption> = FirstPersonPreset::NAMED
         .iter()
-        .map(|preset| choice(preset.key(), preset.label()))
+        .map(|preset| ChoiceOption {
+            coming_soon: !preset.is_available(),
+            ..choice(preset.key(), preset.label())
+        })
         .collect();
     presets.push(choice(
         FirstPersonPreset::Custom.key(),
@@ -2011,6 +2042,46 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Only Modern can be chosen while the First Person template is being
+    /// validated; the four other presets are listed as coming soon.
+    #[test]
+    fn only_the_modern_preset_can_be_chosen() {
+        let value: Value = serde_json::from_str(&to_json()).unwrap();
+        let controller = value["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|info| info["name"] == "FirstPersonController")
+            .unwrap();
+        let options = controller["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|field| field["label"] == "Preset")
+            .unwrap()["options"]
+            .as_array()
+            .unwrap();
+        let soon: Vec<&str> = options
+            .iter()
+            .filter(|option| option["comingSoon"] == true)
+            .map(|option| option["value"].as_str().unwrap())
+            .collect();
+        let open: Vec<&str> = options
+            .iter()
+            .filter(|option| option.get("comingSoon").is_none())
+            .map(|option| option["value"].as_str().unwrap())
+            .collect();
+        assert_eq!(soon, ["tactical", "arena", "realistic", "retro"]);
+        assert_eq!(open, ["modern", "custom"]);
+        let preset = |value: &str| {
+            coming_soon_choice("FirstPersonController", &["preset".into()], &json!(value))
+        };
+        assert_eq!(preset("arena"), Some("Arena"));
+        assert_eq!(preset("modern"), None);
+        // The values of every preset stay in the table, for scenes that use one.
+        assert_eq!(controller["presets"]["values"].as_array().unwrap().len(), 5);
     }
 
     /// The color of a Mesh Renderer only matters for a primitive: a model

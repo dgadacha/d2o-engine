@@ -1929,17 +1929,14 @@ final class SelfTest {
         _ = await waitUntil(3) { model.edit.play == .stopped }
         check("Stop leaves the pointer free", !view.isPointerCaptured)
         model.select(ordered: [player.id])
+        // Only Modern can be chosen for now: a preset announced as coming soon is refused.
         model.setProperty(component: "FirstPersonController", path: ["preset"], value: .string("arena"), label: "Change Preset")
         await pause(0.2)
-        let arena = setting(["movement", "walkSpeed"])?.number
-        let keptCamera = setting(["camera"])?.string == camera.id.uuidString.lowercased()
-        commands.perform("edit.undo")
-        await pause(0.2)
         check(
-            "choosing a preset writes its values, keeps the camera, and one Undo brings the old ones back",
-            arena == 8 && keptCamera && setting(["movement", "walkSpeed"])?.number == 5
-                && setting(["preset"])?.string == "modern",
-            "Arena walk speed \(arena ?? -1), camera kept: \(keptCamera), after Undo \(setting(["movement", "walkSpeed"])?.number ?? -1)")
+            "a preset announced as coming soon is refused and changes nothing",
+            setting(["preset"])?.string == "modern" && setting(["movement", "walkSpeed"])?.number == 5
+                && (controller.lastReportedError ?? "").contains("coming soon"),
+            controller.lastReportedError ?? "no error reported")
         model.setProperty(
             component: "FirstPersonController", path: ["movement", "walkSpeed"], value: .number(2), label: "Change Walk Speed")
         await pause(0.2)
@@ -1958,6 +1955,20 @@ final class SelfTest {
         check("a speed changed in the inspector is the speed in the game", abs(slow - 2) < 0.15, String(format: "%.2f m/s", slow))
         commands.perform("run.stop")
         _ = await waitUntil(3) { model.edit.play == .stopped }
+
+        // Back to Modern, as Reset to Preset does: every value of the preset in
+        // one step, the camera kept, and one Undo brings the hand-made values back.
+        model.setProperty(component: "FirstPersonController", path: ["preset"], value: .string("modern"), label: "Change Preset")
+        await pause(0.2)
+        let modern = setting(["movement", "walkSpeed"])?.number
+        let keptCamera = setting(["camera"])?.string == camera.id.uuidString.lowercased()
+        commands.perform("edit.undo")
+        await pause(0.2)
+        check(
+            "choosing a preset writes its values, keeps the camera, and one Undo brings the old ones back",
+            modern == 5 && keptCamera && setting(["movement", "walkSpeed"])?.number == 2
+                && setting(["preset"])?.string == "custom",
+            "Modern walk speed \(modern ?? -1), camera kept: \(keptCamera), after Undo \(setting(["movement", "walkSpeed"])?.number ?? -1)")
 
         // A controller whose camera is gone: Play says so instead of doing nothing.
         // The scene keeps its own camera, so that this is the only thing wrong.

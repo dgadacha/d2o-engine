@@ -60,7 +60,7 @@ Limites déjà relevées dans le code, à confirmer pendant cette construction :
 
 ### Phase 2 — First Person et INFERNO
 
-Déjà là : First Person Controller et ses cinq presets, Weapon à tir instantané, Health, Death Action, Follow Target, Contact Damage, Collectible, Interactable, Kill Zone, Checkpoint, Score, Timer, liaisons événement → action, duplication avec remappage des références, export autonome.
+Déjà là : First Person Controller avec le preset Modern (Tactical, Arena, Realistic et Retro en « Coming Soon » depuis le 2026-12-01), Weapon à tir instantané, Health, Death Action, Follow Target, Contact Damage, Collectible, Interactable, Kill Zone, Checkpoint, Score, Timer, liaisons événement → action, duplication avec remappage des références, export autonome.
 
 Périmètre d'INFERNO : une carte de trois ou quatre salles, une arme à tir instantané, 10 à 20 ennemis au corps à corps placés à la main, des soins, une porte, une sortie, la santé et les munitions à l'écran, la victoire, la défaite et Restart. Assets originaux.
 
@@ -80,6 +80,7 @@ Bloquants d'une partie complète, à développer avant la création, chacun apr�
 ### Suspendu
 
 - Templates Third Person, Top Down, Platformer et Isometric.
+- Presets Tactical, Arena, Realistic et Retro du First Person Controller : visibles en « Coming Soon », non sélectionnables, valeurs et tests du moteur conservés. Seul Modern est développé et pleinement supporté.
 - Third Person Camera, Top Down Camera et Aim Controller : toujours dans Add Component et testés, sans nouveau développement.
 - B5b (prefabs, Spawner, projectiles) et B7 (API TypeScript) : repris seulement si la création d'un jeu en montre le besoin.
 - Moving Platform.

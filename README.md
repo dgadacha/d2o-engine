@@ -85,7 +85,7 @@ Des composants de gameplay génériques, ajoutés par **Add Component** et régl
 | Comportement | Rôle |
 | --- | --- |
 | [Health](docs/behaviors/health.md) | Points de vie, dégâts, soins, mort annoncée une fois |
-| [First Person Controller](docs/behaviors/first-person-controller.md) | Un personnage en vue subjective complet, avec cinq presets : Tactical, Modern, Arena, Realistic, Retro |
+| [First Person Controller](docs/behaviors/first-person-controller.md) | Un personnage en vue subjective complet, réglé par le preset Modern ; Tactical, Arena, Realistic et Retro à venir |
 | [Character Motor](docs/behaviors/character-motor.md) | Déplacement d'un personnage : sol, pentes, marches, murs, saut |
 | [Player Input](docs/behaviors/player-input.md) | Clavier du joueur vers le Character Motor |
 | [First Person Camera](docs/behaviors/first-person-camera.md) | Caméra aux yeux d'une cible, tournée à la souris |

@@ -3,7 +3,7 @@ import Foundation
 /// The engine's description of the built-in components
 /// (crates/engine-core/src/catalog.rs). The inspector is built from it.
 public struct ComponentCatalog: Decodable, Equatable, Sendable {
-    public static let supportedVersion = 7
+    public static let supportedVersion = 8
 
     public let version: Int
     public let components: [ComponentInfo]
@@ -67,6 +67,14 @@ public struct ComponentInfo: Decodable, Equatable, Identifiable, Sendable {
     public let presets: PresetInfo?
 
     public var id: String { name }
+
+    /// The option `value` of the choice at `path`, when that field is a choice.
+    public func choiceOption(at path: [String], value: String) -> ChoiceOption? {
+        guard let field = fields.first(where: { $0.path == path }), case .choice(let options) = field.kind else {
+            return nil
+        }
+        return options.first { $0.value == value }
+    }
 
     /// The properties shown before any section, then each section in the
     /// order its first property appears.
@@ -202,6 +210,29 @@ public struct SignalInfo: Decodable, Equatable, Identifiable, Sendable {
 public struct ChoiceOption: Decodable, Equatable, Hashable, Sendable {
     public let value: String
     public let label: String
+    /// Listed but not selectable yet. A stored value that already uses it
+    /// stays valid; the engine refuses choosing it.
+    public let comingSoon: Bool
+
+    public init(value: String, label: String, comingSoon: Bool = false) {
+        self.value = value
+        self.label = label
+        self.comingSoon = comingSoon
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case value, label, comingSoon
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        value = try container.decode(String.self, forKey: .value)
+        label = try container.decode(String.self, forKey: .label)
+        comingSoon = try container.decodeIfPresent(Bool.self, forKey: .comingSoon) ?? false
+    }
+
+    /// What a menu shows for this option.
+    public var menuTitle: String { comingSoon ? "\(label) — Coming Soon" : label }
 }
 
 public struct VariantOption: Decodable, Equatable, Sendable {
