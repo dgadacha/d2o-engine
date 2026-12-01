@@ -77,7 +77,7 @@ public struct NumericField: View {
         .background(DS.Color.control.color, in: RoundedRectangle(cornerRadius: DS.Radius.control))
         .overlay {
             RoundedRectangle(cornerRadius: DS.Radius.control)
-                .strokeBorder(problem == nil ? Color.clear : Color.red, lineWidth: 1.5)
+                .strokeBorder(problem == nil ? Color.clear : DS.Color.error.color, lineWidth: 1.5)
         }
         .help(problem?.message ?? label)
         .onAppear { text = shown }

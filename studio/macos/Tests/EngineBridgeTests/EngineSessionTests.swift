@@ -280,6 +280,15 @@ final class EngineSessionTests: XCTestCase {
         XCTAssertEqual(try controller()["preset"] as? String, "modern")
     }
 
+    /// The accent of macOS reaches the engine; a color out of range is refused.
+    func testAccentColorIsPassedToTheEngine() throws {
+        let session = try EngineSession(projectRoot: try scratchProject())
+        defer { session.close() }
+        XCTAssertNoThrow(try session.setAccentColor(red: 0, green: 0.478, blue: 1))
+        XCTAssertThrowsError(try session.setAccentColor(red: 1.5, green: 0, blue: 0))
+        XCTAssertThrowsError(try session.setAccentColor(red: .nan, green: 0, blue: 0))
+    }
+
     func testEditUndoRedoAndModifiedFlag() throws {
         let session = try EngineSession(projectRoot: try scratchProject())
         defer { session.close() }

@@ -160,7 +160,8 @@ Studio se teste aussi lui-même : il pilote ses vraies fenêtres, joue au templa
 | [`docs/STUDIO_NATIVE_TEMPLATES.md`](docs/STUDIO_NATIVE_TEMPLATES.md) | Spécification des templates et des jeux vitrines |
 | [`docs/STUDIO_MAC_FIRST_UI_UX.md`](docs/STUDIO_MAC_FIRST_UI_UX.md) | Spécification de l'éditeur, de l'interface et des plateformes |
 | [`docs/CAHIER_DES_CHARGES.md`](docs/CAHIER_DES_CHARGES.md) | Cahier des charges initial du moteur |
-| [`docs/HYDRO_REBRANDING.md`](docs/HYDRO_REBRANDING.md) | L'identité Hydro : noms, couleurs, logo |
+| [`docs/HYDRO_REBRANDING.md`](docs/HYDRO_REBRANDING.md) | L'identité Hydro : noms et logo |
+| [`docs/HYDRO_STUDIO_COLOR_PALETTE.md`](docs/HYDRO_STUDIO_COLOR_PALETTE.md) | Les couleurs de l'interface de Hydro Studio |
 | [`docs/assets/brand/`](docs/assets/brand) | Logos, symbole et icône, refaits par `tools/gen_brand.py` |
 
 ## Licence

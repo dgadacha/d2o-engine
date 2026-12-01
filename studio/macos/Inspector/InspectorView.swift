@@ -113,7 +113,7 @@ private struct ComponentEditor: View {
                             PropertyRow(item.label) {
                                 Text((values.value(at: [item.key])?.display ?? "—") + item.unit)
                                     .monospacedDigit()
-                                    .foregroundStyle(DS.Color.brandAccent.color)
+                                    .foregroundStyle(DS.Color.textPrimary.color)
                             }
                             .help("Value in the running game")
                         }
@@ -342,7 +342,7 @@ private struct LinkRow: View {
             HStack(spacing: DS.Space.xs) {
                 // Said with an icon and words, not with color alone.
                 Image(systemName: problem == nil ? "arrow.turn.down.right" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(problem == nil ? DS.Color.textSecondary.color : .yellow)
+                    .foregroundStyle(problem == nil ? DS.Color.textSecondary.color : DS.Color.warning.color)
                     .accessibilityLabel(problem == nil ? "Runs" : "Will not run")
                 // The link itself is a menu: choosing another action replaces
                 // this one in place, in one step.
@@ -575,7 +575,7 @@ private struct ObjectField: View {
                 // Said with an icon and words, not with color alone.
                 if isMissing || (required && currentID == nil && !value.isMixed) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.yellow)
+                        .foregroundStyle(DS.Color.warning.color)
                         .help(isMissing ? "This object was deleted. Choose another one." : "Choose an object: the game cannot start without it.")
                         .accessibilityLabel(isMissing ? "Missing object" : "Required")
                 }

@@ -3,23 +3,40 @@ import XCTest
 @testable import StudioKit
 
 final class DesignTokenTests: XCTestCase {
-    func testTextContrastMeetsWCAGAAInBothModes() {
-        for (text, surface) in [
-            (DS.Color.textPrimary, DS.Color.window), (DS.Color.textPrimary, DS.Color.panel),
-            (DS.Color.textSecondary, DS.Color.window), (DS.Color.textSecondary, DS.Color.panel),
-            (DS.Color.onBrandAccent, DS.Color.brandAccent),
-            // Live values are written in the brand color on the panels.
-            (DS.Color.brandAccent, DS.Color.panel), (DS.Color.brandAccent, DS.Color.window),
-            (DS.Color.textPrimary, DS.Color.brandAccentSubtle),
-        ] {
-            XCTAssertGreaterThanOrEqual(DS.contrast(text.light, surface.light), 4.5)
-            XCTAssertGreaterThanOrEqual(DS.contrast(text.dark, surface.dark), 4.5)
+    private let appearances: [NSAppearance.Name] = [
+        .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
+    ]
+
+    /// Text on the surfaces Studio draws, resolved by macOS in the light and
+    /// dark appearances and with Increase Contrast: WCAG AA.
+    func testTextContrastMeetsWCAGAAInEveryAppearance() {
+        for appearance in appearances {
+            for surface in [DS.Color.window, DS.Color.panel] {
+                let below = surface.resolved(in: appearance)
+                for text in [DS.Color.textPrimary, DS.Color.textSecondary] {
+                    let ratio = DS.contrast(text.resolved(in: appearance, over: below), below)
+                    XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(appearance.rawValue)")
+                }
+            }
+            // A selected row of the palette, and text on a drop target.
+            let selection = DS.Color.selection.resolved(in: appearance)
+            XCTAssertGreaterThanOrEqual(
+                DS.contrast(DS.Color.onSelection.resolved(in: appearance, over: selection), selection), 4.5,
+                "\(appearance.rawValue)")
+            let drop = DS.Color.accentSubtle.resolved(in: appearance, over: DS.Color.panel.resolved(in: appearance))
+            XCTAssertGreaterThanOrEqual(
+                DS.contrast(DS.Color.textPrimary.resolved(in: appearance, over: drop), drop), 4.5, "\(appearance.rawValue)")
+            // The accent as a line around something (a selected card, the Play frame): 3:1.
+            let panel = DS.Color.panel.resolved(in: appearance)
+            XCTAssertGreaterThanOrEqual(DS.contrast(DS.Color.accent.resolved(in: appearance), panel), 3, "\(appearance.rawValue)")
         }
     }
 
-    func testWhiteOnDarkModeAccentIsNotReadable() {
-        // The reason `onBrandAccent` is dark in dark mode.
-        XCTAssertLessThan(DS.contrast(0xFFFFFF, DS.Color.brandAccent.dark), 3.0)
+    /// The tokens are the colors of macOS, not values of their own: they
+    /// change with the appearance.
+    func testTokensFollowTheAppearance() {
+        XCTAssertNotEqual(DS.Color.window.resolved(in: .aqua), DS.Color.window.resolved(in: .darkAqua))
+        XCTAssertEqual(DS.Color.accent.nsColor, NSColor.controlAccentColor)
     }
 
     func testContrastBounds() {

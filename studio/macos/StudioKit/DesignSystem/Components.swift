@@ -165,9 +165,9 @@ public struct StatusIndicator: View {
 
         var color: Color {
             switch self {
-            case .ok: .green
-            case .warning: .yellow
-            case .error: .red
+            case .ok: DS.Color.success.color
+            case .warning: DS.Color.warning.color
+            case .error: DS.Color.error.color
             }
         }
     }

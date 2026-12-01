@@ -83,7 +83,7 @@ struct AssetsView: View {
         .overlay {
             if isTargeted {
                 RoundedRectangle(cornerRadius: DS.Radius.popover)
-                    .strokeBorder(DS.Color.brandAccent.color, lineWidth: 2)
+                    .strokeBorder(DS.Color.accent.color, lineWidth: 2)
                     .padding(DS.Space.xs)
             }
         }

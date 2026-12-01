@@ -482,23 +482,13 @@ final class SelfTest {
             bundleName == "Hydro Studio" && titles.contains("About Hydro Studio") && titles.contains("Quit Hydro Studio")
                 && !titles.contains { $0.contains("D2O") },
             "bundle name \(bundleName ?? "none"), titles with D2O: \(titles.filter { $0.contains("D2O") })")
-        // The accent of the native controls, from the asset catalog: glacier blue.
-        func accent(_ appearance: NSAppearance.Name) -> UInt32? {
-            guard let color = NSColor(named: "AccentColor") else { return nil }
-            var value: UInt32?
-            NSAppearance(named: appearance)?.performAsCurrentDrawingAppearance {
-                guard let rgb = color.usingColorSpace(.sRGB) else { return }
-                value = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]
-                    .reduce(UInt32(0)) { $0 << 8 | UInt32(($1 * 255).rounded()) }
-            }
-            return value
-        }
-        let lightAccent = accent(.aqua), darkAccent = accent(.darkAqua)
+        // No accent of its own: Studio follows the accent chosen in System
+        // Settings, blue by default, like every native Mac app.
+        let declared = Bundle.main.object(forInfoDictionaryKey: "NSAccentColorName") as? String
         check(
-            "the app declares a glacier blue accent for the native controls",
-            Bundle.main.object(forInfoDictionaryKey: "NSAccentColorName") as? String == "AccentColor"
-                && lightAccent == 0x0369A1 && darkAccent == 0x0284C7,
-            String(format: "light #%06X, dark #%06X", lightAccent ?? 0, darkAccent ?? 0))
+            "the app follows the accent chosen in macOS and declares none of its own",
+            declared == nil && NSColor(named: "AccentColor") == nil && DS.Color.accent.nsColor == NSColor.controlAccentColor,
+            "declared accent: \(declared ?? "none")")
         let keys = items.filter { !$0.keyEquivalent.isEmpty }
             .map { "\($0.keyEquivalentModifierMask.rawValue)+\($0.keyEquivalent)" }
         check("no two menu items share a shortcut", Set(keys).count == keys.count, "\(keys.count) shortcuts")
@@ -555,6 +545,15 @@ final class SelfTest {
         await pause(0.3)
         let light = !isDark()
         savePicture(of: window, named: "studio-workspace-light.png")
+        // Increase Contrast, forced in Studio only: the user's settings stay as they are.
+        for (name, file) in [
+            (NSAppearance.Name.accessibilityHighContrastDarkAqua, "studio-workspace-high-contrast-dark.png"),
+            (.accessibilityHighContrastAqua, "studio-workspace-high-contrast-light.png"),
+        ] {
+            NSApp.appearance = NSAppearance(named: name)
+            await pause(0.3)
+            savePicture(of: window, named: file)
+        }
         commands.perform("view.appearance.system")
         await pause(0.2)
         check("appearance switches between dark, light and system", dark && light && NSApp.appearance == nil)

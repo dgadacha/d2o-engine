@@ -405,7 +405,7 @@ private struct TemplateCard: View {
         .overlay {
             RoundedRectangle(cornerRadius: DS.Radius.popover)
                 .strokeBorder(
-                    isSelected ? DS.Color.brandAccent.color : DS.Color.separator.color, lineWidth: isSelected ? 2 : 1)
+                    isSelected ? DS.Color.accent.color : DS.Color.separator.color, lineWidth: isSelected ? 2 : 1)
         }
         .opacity(template.isAvailable ? 1 : 0.55)
         .contentShape(Rectangle())

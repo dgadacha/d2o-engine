@@ -23,7 +23,7 @@ extern "C" {
 #endif
 
 /* Bumped on any incompatible change of this file. */
-#define D2O_ABI_VERSION 5u
+#define D2O_ABI_VERSION 6u
 
 typedef enum D2OStatus {
     D2O_OK = 0,
@@ -173,6 +173,9 @@ int32_t d2o_selection_json(D2OSession *session, char **out_json);
 int32_t d2o_editor_set_tool(D2OSession *session, uint32_t tool);
 int32_t d2o_editor_set_space(D2OSession *session, uint32_t space);
 int32_t d2o_editor_set_grid(D2OSession *session, uint32_t visible);
+/* The accent the user chose in macOS, sRGB components from 0 to 1. The
+   selection of the viewport is drawn in it; games never see it. */
+int32_t d2o_editor_set_accent_color(D2OSession *session, float red, float green, float blue);
 /* Abandons the gizmo drag in progress, if any. */
 int32_t d2o_editor_cancel(D2OSession *session);
 /* Turns the editor camera to look at the selection. */

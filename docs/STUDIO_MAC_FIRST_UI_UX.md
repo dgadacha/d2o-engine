@@ -97,17 +97,9 @@ Valider : cube éclairé, animation, redimensionnement continu, Retina et change
 
 Préférer les couleurs sémantiques système pour les contrôles natifs, le contraste et les modes clair/sombre. Les valeurs ci-dessous sont des références pour les surfaces personnalisées, non des remplacements forcés de toutes les couleurs AppKit.
 
-| Token | Dark | Light |
-|---|---|---|
-| Window | #1C1C1E | #F5F5F7 |
-| Panel | #2C2C2E | #FFFFFF |
-| Control | #3A3A3C | #E8E8ED |
-| Separator | #48484A | #D1D1D6 |
-| Text primary | #F5F5F7 | #1D1D1F |
-| Text secondary | #A1A1A6 | #636366 |
-| Brand accent | #38BDF8 | #0369A1 |
+> Depuis le 2026-12-01, la référence des couleurs est [`HYDRO_STUDIO_COLOR_PALETTE.md`](HYDRO_STUDIO_COLOR_PALETTE.md). Studio utilise les couleurs sémantiques de macOS (fond de fenêtre, étiquettes, séparateurs, accent choisi par l'utilisateur), centralisées dans `studio/macos/StudioKit/DesignSystem/Tokens.swift`. Le tableau de valeurs fixes qui figurait ici (fond #1C1C1E, accent #FF6633…) n'est plus utilisé.
 
-Accent bleu glacier (Hydro, depuis le 2026-12-01 ; il remplace l'orange #FF6633) réservé à la marque, sélection personnalisée et action principale si contraste suffisant. Respecter les préférences d'accent système sur les contrôles natifs : l'application déclare un accent bleu glacier (#0369A1 en clair, #0284C7 en sombre, assez foncé pour le texte blanc que macOS y écrit), appliqué seulement quand l'accent système est Multicolore. Erreurs, succès et avertissements utilisent couleurs sémantiques + icône + texte. Ne pas utiliser la couleur seule. Vérifier contraste des textes, notamment texte blanc sur l'accent : blanc sur #38BDF8 n'atteint que 2,1, d'où un texte sombre dessus.
+Accent : celui que l'utilisateur a choisi dans macOS, bleu par défaut ; l'application n'en déclare pas d'autre (il a remplacé l'orange #FF6633 puis, brièvement, le bleu glacier). Réservé à la sélection, au focus, aux outils actifs et aux actions principales. Le bleu glacier et les autres couleurs de la marque Hydro restent au logo et aux supports. Erreurs, succès et avertissements utilisent couleurs sémantiques + icône + texte. Ne pas utiliser la couleur seule. Vérifier contraste des textes, notamment sur les lignes sélectionnées : utiliser la couleur de sélection de macOS, plus foncée que l'accent, plutôt que l'accent lui-même.
 
 ### 4.2 Typographie et icônes
 

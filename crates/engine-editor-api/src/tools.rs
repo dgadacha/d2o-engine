@@ -82,6 +82,9 @@ pub struct EditorTools {
     pub tool: Tool,
     pub space: Space,
     pub show_grid: bool,
+    /// The accent the user chose in macOS, given by the host. The selection
+    /// is drawn in it; macOS's default blue until the host says.
+    pub accent: Option<Color>,
     selection: Vec<Uuid>,
     /// Grows whenever the selection changes, from the host or from a click.
     pub selection_revision: u64,
@@ -609,8 +612,9 @@ const AXIS_COLORS: [Color; 3] = [
     Color::srgb(0.25, 0.48, 0.96),
 ];
 const ACTIVE_COLOR: Color = Color::srgb(1.0, 0.86, 0.2);
-/// Hydro glacier blue, #38BDF8.
-const SELECTION_COLOR: Color = Color::srgb(0.22, 0.741, 0.973);
+/// macOS's default accent, #007AFF: the selection color until the host
+/// sends the accent the user chose.
+const DEFAULT_ACCENT: Color = Color::srgb(0.0, 0.478, 1.0);
 const GRID_COLOR: Color = Color::srgba(0.5, 0.5, 0.5, 0.35);
 
 #[allow(clippy::too_many_arguments)]
@@ -636,6 +640,7 @@ pub(crate) fn draw_editor_overlay(
         return;
     };
 
+    let selection_color = tools.accent.unwrap_or(DEFAULT_ACCENT);
     for id in &tools.selection {
         let Some(entity) = index.get(*id) else {
             continue;
@@ -660,7 +665,7 @@ pub(crate) fn draw_editor_overlay(
                 (2, 6),
                 (3, 7), // along Z
             ] {
-                overlay.line(c[a], c[b], SELECTION_COLOR);
+                overlay.line(c[a], c[b], selection_color);
             }
             outlined = true;
         }
@@ -670,7 +675,7 @@ pub(crate) fn draw_editor_overlay(
             let size = (camera.translation().distance(position) * 0.04).max(0.01);
             for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
                 let arm = rotation * axis * size;
-                overlay.line(position - arm, position + arm, SELECTION_COLOR);
+                overlay.line(position - arm, position + arm, selection_color);
             }
         }
     }

@@ -233,9 +233,9 @@ private struct PaletteRow: View {
         }
         .padding(.horizontal, DS.Space.m)
         .frame(height: 32)
-        .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(DS.Color.textPrimary.color))
+        .foregroundStyle(isSelected ? AnyShapeStyle(DS.Color.onSelection.color) : AnyShapeStyle(DS.Color.textPrimary.color))
         .background(
-            isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.clear),
+            isSelected ? AnyShapeStyle(DS.Color.selection.color) : AnyShapeStyle(.clear),
             in: RoundedRectangle(cornerRadius: DS.Radius.control)
         )
         .accessibilityElement(children: .combine)

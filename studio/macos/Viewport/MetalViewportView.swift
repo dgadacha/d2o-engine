@@ -63,13 +63,37 @@ final class MetalViewportView: NSView {
 
     var isAttached: Bool { attachedSize != nil }
 
-    /// A frame in the brand color around the viewport while the game runs.
+    /// A frame in the accent color around the viewport while the game runs.
     var showsPlayFrame = false {
         didSet {
             guard showsPlayFrame != oldValue else { return }
             layer?.borderWidth = showsPlayFrame ? 2 : 0
-            layer?.borderColor = showsPlayFrame ? DS.Color.brandAccent.nsColor.cgColor : nil
+            applyAccent()
         }
+    }
+
+    /// The accent the user chose in macOS, as it looks in this view now: for
+    /// the frame shown while the game runs, and for the selection the engine
+    /// draws. Resolved again whenever the appearance or the accent changes.
+    private func applyAccent() {
+        var accent = NSColor.controlAccentColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            accent = DS.Color.accent.nsColor.usingColorSpace(.sRGB) ?? .systemBlue
+        }
+        layer?.borderColor = showsPlayFrame ? accent.cgColor : nil
+        send {
+            try session.setAccentColor(
+                red: accent.redComponent, green: accent.greenComponent, blue: accent.blueComponent)
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyAccent()
+    }
+
+    @objc private func systemColorsChanged(_ note: Notification) {
+        applyAccent()
     }
     /// How many times a surface was created for this view. Hiding a panel
     /// must not change it.
@@ -106,6 +130,7 @@ final class MetalViewportView: NSView {
                 try session.attachViewport(view: Unmanaged.passUnretained(self).toOpaque(), size: size)
                 attachedSize = size
                 attachCount += 1
+                applyAccent()
                 startDisplayLink()
             } else if attachedSize != size {
                 try session.resizeViewport(size)
@@ -291,6 +316,10 @@ final class MetalViewportView: NSView {
             self, selector: #selector(windowLostKeyboard(_:)), name: NSWindow.didResignKeyNotification, object: nil)
         center.addObserver(
             self, selector: #selector(studioWentToBackground(_:)), name: NSApplication.didResignActiveNotification,
+            object: nil)
+        // The accent changed in System Settings.
+        center.addObserver(
+            self, selector: #selector(systemColorsChanged(_:)), name: NSColor.systemColorsDidChangeNotification,
             object: nil)
     }
 

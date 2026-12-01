@@ -16,7 +16,7 @@ use engine_editor_api::{
 use serde::Deserialize;
 use serde_json::json;
 
-pub const D2O_ABI_VERSION: u32 = 5;
+pub const D2O_ABI_VERSION: u32 = 6;
 
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -689,6 +689,33 @@ pub unsafe extern "C" fn d2o_editor_set_grid(session: *mut D2OSession, visible: 
 /// # Safety
 /// `session` as in [`with_session`].
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn d2o_editor_set_accent_color(
+    session: *mut D2OSession,
+    red: f32,
+    green: f32,
+    blue: f32,
+) -> i32 {
+    if ![red, green, blue]
+        .iter()
+        .all(|c| c.is_finite() && (0.0..=1.0).contains(c))
+    {
+        return fail(
+            D2OStatus::InvalidArgument,
+            "accent color components must be between 0 and 1",
+        );
+    }
+    // SAFETY: forwarded contract.
+    unsafe {
+        with_session(session, |session| {
+            session.set_accent_color(red, green, blue);
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// `session` as in [`with_session`].
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn d2o_editor_cancel(session: *mut D2OSession) -> i32 {
     // SAFETY: forwarded contract.
     unsafe {
@@ -938,6 +965,7 @@ mod tests {
             "d2o_editor_set_tool",
             "d2o_editor_set_space",
             "d2o_editor_set_grid",
+            "d2o_editor_set_accent_color",
             "d2o_editor_cancel",
             "d2o_editor_focus_selection",
             "d2o_catalog_json",
@@ -959,7 +987,7 @@ mod tests {
         let exported = include_str!("lib.rs")
             .matches("extern \"C\" fn d2o_")
             .count();
-        assert_eq!(exported, 37, "update the header and this test together");
+        assert_eq!(exported, 38, "update the header and this test together");
     }
 
     #[test]

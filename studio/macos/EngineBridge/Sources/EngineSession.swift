@@ -255,6 +255,12 @@ public final class EngineSession {
         try Self.check(d2o_editor_set_grid(handle, visible ? 1 : 0))
     }
 
+    /// The accent the user chose in macOS, sRGB from 0 to 1: the selection
+    /// of the viewport is drawn in it.
+    public func setAccentColor(red: Double, green: Double, blue: Double) throws {
+        try Self.check(d2o_editor_set_accent_color(handle, Float(red), Float(green), Float(blue)))
+    }
+
     /// Abandons the gizmo drag in progress, if any.
     public func cancelInteraction() throws {
         try Self.check(d2o_editor_cancel(handle))

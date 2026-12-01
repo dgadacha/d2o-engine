@@ -1,45 +1,90 @@
 import AppKit
 import SwiftUI
 
-/// Design tokens of D2O Studio (docs/STUDIO_MAC_FIRST_UI_UX.md, section 4).
+/// Design tokens of Hydro Studio (docs/HYDRO_STUDIO_COLOR_PALETTE.md).
 ///
-/// Native controls keep the system colors and the user's accent color. These
-/// tokens are for the surfaces Studio draws itself.
+/// Every color of the interface is here, and every one is a macOS semantic
+/// color: it follows the appearance, Increase Contrast and the accent the
+/// user chose, at drawing time, and keeps up with new versions of macOS.
+/// Views never write a color value themselves. The brand colors of the logo
+/// are not interface colors and are not here.
 public enum DS {
-    /// A color with a light and a dark value, in sRGB.
-    public struct ColorToken: Sendable, Equatable {
-        public let light: UInt32
-        public let dark: UInt32
+    /// A color of the interface, resolved by macOS when it is drawn.
+    public struct SemanticColor {
+        public let nsColor: NSColor
 
-        public init(light: UInt32, dark: UInt32) {
-            self.light = light
-            self.dark = dark
-        }
-
-        public var nsColor: NSColor {
-            let light = light, dark = dark
-            return NSColor(name: nil) { appearance in
-                let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                return NSColor(srgbHex: isDark ? dark : light)
-            }
+        public init(_ nsColor: NSColor) {
+            self.nsColor = nsColor
         }
 
         public var color: SwiftUI.Color { SwiftUI.Color(nsColor: nsColor) }
+
+        /// The sRGB value in an appearance. A translucent color is laid over
+        /// `background` (sRGB, black when nil) first, as it would be on screen.
+        public func resolved(in appearance: NSAppearance.Name, over background: UInt32? = nil) -> UInt32 {
+            var value: UInt32 = 0
+            NSAppearance(named: appearance)?.performAsCurrentDrawingAppearance {
+                func rgba(_ color: NSColor) -> (Double, Double, Double, Double) {
+                    let c = color.usingColorSpace(.sRGB) ?? .black
+                    return (c.redComponent, c.greenComponent, c.blueComponent, c.alphaComponent)
+                }
+                let top = rgba(nsColor)
+                let b = background ?? 0
+                let bottom = (Double(b >> 16 & 0xFF) / 255, Double(b >> 8 & 0xFF) / 255, Double(b & 0xFF) / 255, 1.0)
+                let a = top.3
+                let mix = [top.0 * a + bottom.0 * (1 - a), top.1 * a + bottom.1 * (1 - a), top.2 * a + bottom.2 * (1 - a)]
+                value = mix.reduce(UInt32(0)) { $0 << 8 | UInt32((min(max($1, 0), 1) * 255).rounded()) }
+            }
+            return value
+        }
     }
 
     public enum Color {
-        public static let window = ColorToken(light: 0xF5F5F7, dark: 0x1C1C1E)
-        public static let panel = ColorToken(light: 0xFFFFFF, dark: 0x2C2C2E)
-        public static let control = ColorToken(light: 0xE8E8ED, dark: 0x3A3A3C)
-        public static let separator = ColorToken(light: 0xD1D1D6, dark: 0x48484A)
-        public static let textPrimary = ColorToken(light: 0x1D1D1F, dark: 0xF5F5F7)
-        public static let textSecondary = ColorToken(light: 0x636366, dark: 0xA1A1A6)
-        /// Hydro glacier blue. In dark mode it carries dark text, not white:
-        /// white on #38BDF8 only reaches a contrast of 2.1.
-        public static let brandAccent = ColorToken(light: 0x0369A1, dark: 0x38BDF8)
-        public static let onBrandAccent = ColorToken(light: 0xFFFFFF, dark: 0x1C1C1E)
-        /// A quiet fill in the brand color, behind content: a drop target.
-        public static let brandAccentSubtle = ColorToken(light: 0xE0F2FE, dark: 0x123447)
+        public static var window: SemanticColor { SemanticColor(.windowBackgroundColor) }
+        /// Navigator, inspector, assets, diagnostics, palette.
+        public static var panel: SemanticColor { SemanticColor(.controlBackgroundColor) }
+        /// Fields and controls Studio draws itself.
+        public static var control: SemanticColor { SemanticColor(.quaternarySystemFill) }
+        public static var separator: SemanticColor { SemanticColor(.separatorColor) }
+        public static var textPrimary: SemanticColor { SemanticColor(.labelColor) }
+        /// The secondary label of macOS, never lighter than #6E6E73 on white
+        /// in the light appearance. There the native one only reaches 3.9:1,
+        /// under the 4.5:1 of WCAG AA; the palette's reference reaches 5.1:1.
+        /// When macOS's own is darker (Increase Contrast), it is kept.
+        public static var textSecondary: SemanticColor {
+            SemanticColor(
+                NSColor(name: nil) { appearance in
+                    guard appearance.bestMatch(from: [.darkAqua, .aqua]) == .aqua else { return .secondaryLabelColor }
+                    let floor = NSColor.black.withAlphaComponent(0.57)
+                    var native = NSColor.secondaryLabelColor
+                    appearance.performAsCurrentDrawingAppearance {
+                        native = NSColor.secondaryLabelColor.usingColorSpace(.sRGB) ?? native
+                    }
+                    // On white, the darker of the two is the one with the lower gray.
+                    func grayOnWhite(_ color: NSColor) -> CGFloat {
+                        let c = color.usingColorSpace(.sRGB) ?? color
+                        let mean = (c.redComponent + c.greenComponent + c.blueComponent) / 3
+                        return mean * c.alphaComponent + (1 - c.alphaComponent)
+                    }
+                    return grayOnWhite(native) <= grayOnWhite(floor) ? native : floor
+                })
+        }
+        /// The accent chosen in System Settings, blue by default. Kept for
+        /// what is active: selection, focus, drop targets, the game running.
+        public static var accent: SemanticColor { SemanticColor(.controlAccentColor) }
+        /// A selected row that has the focus, as macOS draws it: darker than
+        /// the accent, so that its text stays readable.
+        public static var selection: SemanticColor { SemanticColor(.selectedContentBackgroundColor) }
+        /// Text and symbols on a selected row.
+        public static var onSelection: SemanticColor { SemanticColor(.alternateSelectedControlTextColor) }
+        /// A quiet fill in the accent, behind content: a drop target.
+        public static var accentSubtle: SemanticColor {
+            SemanticColor(NSColor(name: nil) { _ in NSColor.controlAccentColor.withAlphaComponent(0.2) })
+        }
+        /// States, always with an icon or words, never by color alone.
+        public static var success: SemanticColor { SemanticColor(.systemGreen) }
+        public static var warning: SemanticColor { SemanticColor(.systemYellow) }
+        public static var error: SemanticColor { SemanticColor(.systemRed) }
     }
 
     /// 4 / 8 / 12 / 16 / 24 pt grid.
@@ -109,13 +154,5 @@ public enum DS {
         }
         let la = luminance(a), lb = luminance(b)
         return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
-    }
-}
-
-extension NSColor {
-    public convenience init(srgbHex hex: UInt32) {
-        self.init(
-            srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,
-            blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
 }
