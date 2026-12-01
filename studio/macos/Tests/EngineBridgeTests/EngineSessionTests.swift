@@ -137,7 +137,7 @@ final class EngineSessionTests: XCTestCase {
                 "Transform", "MeshRenderer", "Camera", "DirectionalLight", "Collider", "RigidBody", "Health",
                 "CharacterMotor", "PlayerInput", "FirstPersonCamera", "FirstPersonController", "ThirdPersonCamera",
                 "TopDownCamera", "AimController", "Score", "Collectible", "Timer", "FollowTarget", "Weapon",
-                "ContactDamage", "DeathAction", "Interactable", "KillZone",
+                "ContactDamage", "DeathAction", "Interactable", "UIText", "Crosshair", "KillZone",
                 "Checkpoint",
             ])
     }
@@ -179,6 +179,27 @@ final class EngineSessionTests: XCTestCase {
         let model = JSONValue.object(["mesh": .object(["model": .string("models/gem.glb")])])
         XCTAssertEqual(color.enabledBy?.isMet(in: model), false)
         XCTAssertNotNil(color.help)
+    }
+
+    /// The game interface: a UI Text has a text, a source and a value of the
+    /// running game, which Studio offers from the behaviors of the source.
+    func testUITextFieldsAndTheValuesItCanFollow() throws {
+        let catalog = try ComponentCatalog.decode(try EngineSession.catalogJSON())
+        let text = try XCTUnwrap(catalog.component("UIText"))
+        XCTAssertEqual(text.category, "Interface")
+        XCTAssertEqual(text.fields.first { $0.label == "Text" }?.kind, .text(maxLength: 200))
+        XCTAssertEqual(text.fields.first { $0.label == "Value" }?.kind, .liveValue(objectField: "source"))
+        XCTAssertEqual(text.fields.first { $0.label == "Source" }?.kind, .object(required: false))
+        XCTAssertEqual(text.actions.map(\.id), ["show", "hide"])
+        XCTAssertNotNil(catalog.component("Crosshair"))
+
+        let player: [String: JSONValue] = [
+            "Transform": .object([:]), "Health": .object([:]), "Weapon": .object([:]),
+        ]
+        let choices = catalog.liveChoices(for: player)
+        XCTAssertEqual(choices.first, ComponentCatalog.LiveChoice(value: "Health.current", label: "Health › Current"))
+        XCTAssertTrue(choices.contains { $0.value == "Weapon.ammo" })
+        XCTAssertFalse(choices.contains { $0.value.hasPrefix("Score.") })
     }
 
     /// A link made the way the inspector makes it goes through the engine,

@@ -130,7 +130,7 @@ impl EditorSession {
         }
 
         let mut app = App::new();
-        app.add_plugins(base_plugins(&project_root))
+        app.add_plugins(base_plugins(&project_root, WorldKind::Editing))
             // No simulation here: in the editor the world shows the document
             // and nothing moves on its own. Physics runs in Play mode.
             .add_plugins(ScenePlugin::from_disk(project_root.clone()))
@@ -465,7 +465,7 @@ impl EditorSession {
         }
 
         let mut app = App::new();
-        app.add_plugins(base_plugins(&self.project_root))
+        app.add_plugins(base_plugins(&self.project_root, WorldKind::Playing))
             .add_plugins((
                 SimulationPlugin,
                 BehaviorsPlugin,
@@ -755,10 +755,21 @@ impl EditorSession {
     }
 }
 
+/// What a world hosted by Studio is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WorldKind {
+    /// The scene being edited: no game interface.
+    Editing,
+    /// The game running in Play: the game interface is drawn.
+    Playing,
+}
+
 /// Bevy's plugins for a world hosted by Studio: no window system, assets
 /// read from the project. Logging is installed by the first world only.
-fn base_plugins(project_root: &Path) -> bevy::app::PluginGroupBuilder {
-    let plugins = DefaultPlugins
+/// The editing world leaves out the game interface (text, UI and the sprite
+/// plugins they bring): nothing in it would use them.
+fn base_plugins(project_root: &Path, kind: WorldKind) -> bevy::app::PluginGroupBuilder {
+    let mut plugins = DefaultPlugins
         .set(WindowPlugin {
             primary_window: None,
             exit_condition: ExitCondition::DontExit,
@@ -769,6 +780,14 @@ fn base_plugins(project_root: &Path) -> bevy::app::PluginGroupBuilder {
             file_path: project_root.join("assets").to_string_lossy().into_owned(),
             ..default()
         });
+    if kind == WorldKind::Editing {
+        plugins = plugins
+            .disable::<bevy::ui_render::UiRenderPlugin>()
+            .disable::<bevy::ui::UiPlugin>()
+            .disable::<bevy::text::TextPlugin>()
+            .disable::<bevy::sprite_render::SpriteRenderPlugin>()
+            .disable::<bevy::sprite::SpritePlugin>();
+    }
     // Bevy's render thread stays enabled: the host's tick only runs the
     // simulation and hands the frame over (measured in docs/STATUS.md).
     if LOGGING_INSTALLED.swap(true, Ordering::SeqCst) {

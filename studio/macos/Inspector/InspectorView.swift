@@ -532,6 +532,24 @@ private struct FieldEditor: View {
                 // An object cannot be its own target.
                 excluded: Set(objects.map(\.id))
             ) { set([], $0) }
+        case .text(let maxLength):
+            let value = shared()
+            PropertyRow(field.label, help: field.help) {
+                CommitTextField(
+                    field.label, value: value.value?.string ?? "", placeholder: value.isMixed ? "Mixed" : "",
+                    font: DS.Font.body, maxLength: maxLength
+                ) { set([], .string($0)) }
+            }
+        case .liveValue(let objectField):
+            LiveValueField(
+                model: model, label: field.label, help: field.help, value: shared(),
+                sources: objects.map { object in
+                    // The object chosen in `objectField`, or the object itself.
+                    let chosen = object.components[component]?.value(at: base + [objectField])?.string
+                        .flatMap(UUID.init(uuidString:))
+                    return chosen.flatMap { model.snapshot?.object($0) } ?? object
+                }
+            ) { set([], .string($0)) }
         case .unknown:
             PropertyRow(field.label, help: field.help) { Text(shared().value?.display ?? "—").textSelection(.enabled) }
         }
@@ -540,6 +558,50 @@ private struct FieldEditor: View {
     /// Angles are compared as shown, so that 90 and 90.00001 are not "mixed".
     private func rounded(_ value: Double) -> Double {
         (value * 1000).rounded() / 1000
+    }
+}
+
+/// A value of the running game, chosen among those the behaviors of the
+/// source objects offer. A value they no longer offer stays listed, marked.
+private struct LiveValueField: View {
+    @ObservedObject var model: StudioModel
+    let label: String
+    let help: String?
+    let value: SharedValue<JSONValue>
+    let sources: [SceneObject]
+    let onCommit: (String) -> Void
+
+    private static let mixed = "\u{1}mixed"
+
+    var body: some View {
+        // Only what every source offers can be shown for all of them.
+        let offered = sources.map { model.catalog.liveChoices(for: $0.components) }
+        let choices = (offered.first ?? []).filter { choice in offered.allSatisfy { $0.contains(choice) } }
+        let current = value.value?.string ?? ""
+        let isUnknown = !current.isEmpty && !choices.contains { $0.value == current }
+        PropertyRow(label, help: help) {
+            HStack(spacing: DS.Space.xs) {
+                Picker(
+                    label,
+                    selection: Binding(
+                        get: { value.isMixed ? Self.mixed : current },
+                        set: { chosen in if chosen != Self.mixed { onCommit(chosen) } })
+                ) {
+                    if value.isMixed { Text("—").tag(Self.mixed) }
+                    Text("None").tag("")
+                    if isUnknown { Text(current).tag(current) }
+                    Divider()
+                    ForEach(choices, id: \.value) { Text($0.label).tag($0.value) }
+                }
+                .labelsHidden()
+                if isUnknown {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(DS.Color.warning.color)
+                        .help("The source has no behavior that gives this value. The text shows a dash.")
+                        .accessibilityLabel("Value not found on the source")
+                }
+            }
+        }
     }
 }
 

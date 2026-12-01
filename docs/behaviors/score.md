@@ -13,4 +13,4 @@ Un nombre entier qui compte quelque chose : points, pièces, ennemis. Il ne fait
 - La valeur reste entre -999 999 999 et 999 999 999.
 - Pendant Play, l'inspecteur affiche « Value ».
 
-Limite : rien ne l'affiche encore dans le jeu, il n'y a pas d'interface de jeu.
+Pour le montrer dans le jeu : un [UI Text](ui-text.md) avec la valeur Score › Value.

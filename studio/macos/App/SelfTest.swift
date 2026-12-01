@@ -1422,6 +1422,23 @@ final class SelfTest {
         check(
             "the player gets a Weapon from Add Component",
             model.snapshot?.object(player.id)?.components["Weapon"] != nil)
+        // The game interface: the health of the dummy written on the screen,
+        // and a crosshair. Neither is drawn in the editing view.
+        let interface = model.perform(
+            "Add Interface",
+            [
+                .createObject(
+                    name: "Dummy Health", parent: nil,
+                    components: [
+                        "Transform": .object([:]),
+                        "UIText": .object([
+                            "text": .string("HP {value}"), "source": .string(dummy.uuidString.lowercased()),
+                            "value": .string("Health.current"), "anchor": .string("bottomLeft"),
+                        ]),
+                    ]),
+                .createObject(name: "Crosshair", parent: nil, components: ["Transform": .object([:]), "Crosshair": .object([:])]),
+            ])
+        let hud = interface?.created.first
 
         commands.perform("run.play")
         guard await waitUntil(3, { model.edit.play == .playing }) else {
@@ -1446,6 +1463,17 @@ final class SelfTest {
             "a click in a game without a first person camera fires one shot at the dummy and leaves the pointer free",
             before == 100 && health() == 75 && ammo == 11 && !view.isPointerCaptured,
             "health \(before ?? -1) -> \(health() ?? -1), ammo \(ammo ?? -1), captured: \(view.isPointerCaptured)")
+        let shown = hud.flatMap { model.live.values[$0]?["UIText"]?.value(at: ["text"])?.string }
+        check(
+            "a UI Text shows the health of the dummy as it changes",
+            shown == "HP 75", "shown: \(shown ?? "nothing")")
+        // What the engine draws in the viewport, interface included.
+        if let session = model.session {
+            let picture = reportURL.deletingLastPathComponent().appendingPathComponent("studio-combat-game.png")
+            try? FileManager.default.removeItem(at: picture)
+            try? session.requestScreenshot(to: picture)
+            _ = await waitUntil(5) { FileManager.default.fileExists(atPath: picture.path) }
+        }
 
         // Held: 4 shots a second until the dummy dies, and its Death Action hides it.
         if let down = mouseEvent(.leftMouseDown, view, x: above.x, y: above.y) { view.mouseDown(with: down) }

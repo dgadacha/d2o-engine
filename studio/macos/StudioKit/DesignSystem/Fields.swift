@@ -150,22 +150,30 @@ public struct CommitTextField: View {
     private let label: String
     private let value: String
     private let placeholder: String
+    private let font: Font
+    private let maxLength: Int?
     private let onCommit: (String) -> Void
 
     @State private var text = ""
     @FocusState private var focused: Bool
 
-    public init(_ label: String, value: String, placeholder: String = "", onCommit: @escaping (String) -> Void) {
+    /// `maxLength` cuts what is committed to that many characters.
+    public init(
+        _ label: String, value: String, placeholder: String = "", font: Font = DS.Font.sectionTitle,
+        maxLength: Int? = nil, onCommit: @escaping (String) -> Void
+    ) {
         self.label = label
         self.value = value
         self.placeholder = placeholder
+        self.font = font
+        self.maxLength = maxLength
         self.onCommit = onCommit
     }
 
     public var body: some View {
         TextField(placeholder, text: $text)
             .textFieldStyle(.plain)
-            .font(DS.Font.sectionTitle)
+            .font(font)
             .focused($focused)
             .onSubmit { commit() }
             .accessibilityLabel(label)
@@ -183,7 +191,8 @@ public struct CommitTextField: View {
     }
 
     private func commit() {
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        var trimmed = text.trimmingCharacters(in: .whitespaces)
+        if let maxLength, trimmed.count > maxLength { trimmed = String(trimmed.prefix(maxLength)) }
         if !trimmed.isEmpty, trimmed != value { onCommit(trimmed) }
     }
 }

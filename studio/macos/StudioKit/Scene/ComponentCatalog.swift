@@ -3,7 +3,7 @@ import Foundation
 /// The engine's description of the built-in components
 /// (crates/engine-core/src/catalog.rs). The inspector is built from it.
 public struct ComponentCatalog: Decodable, Equatable, Sendable {
-    public static let supportedVersion = 8
+    public static let supportedVersion = 9
 
     public let version: Int
     public let components: [ComponentInfo]
@@ -19,6 +19,27 @@ public struct ComponentCatalog: Decodable, Equatable, Sendable {
 
     public func component(_ name: String) -> ComponentInfo? {
         components.first { $0.name == name }
+    }
+
+    /// A value of the running game an interface can show, `Component.key`.
+    public struct LiveChoice: Equatable, Sendable {
+        public let value: String
+        public let label: String
+
+        public init(value: String, label: String) {
+            self.value = value
+            self.label = label
+        }
+    }
+
+    /// The live values of the behaviors `components` holds, in catalog
+    /// order: what a UI Text can follow on that object.
+    public func liveChoices(for components: [String: JSONValue]) -> [LiveChoice] {
+        self.components
+            .filter { components[$0.name] != nil }
+            .flatMap { info in
+                info.live.map { LiveChoice(value: "\(info.name).\($0.key)", label: "\(info.title) › \($0.label)") }
+            }
     }
 
     /// Components an object does not have yet, grouped by category in
@@ -258,6 +279,12 @@ public struct FieldInfo: Decodable, Equatable, Identifiable, Sendable {
         case variant([VariantOption])
         /// Another object of the scene, stored as its id or null.
         case object(required: Bool)
+        /// Free text of at most `maxLength` characters.
+        case text(maxLength: Int)
+        /// A value of the running game, `Component.key`, of the object chosen
+        /// in the property `objectField` of the same component, or of the
+        /// object itself when that property is empty.
+        case liveValue(objectField: String)
         /// A kind this version of Studio does not know: shown read-only.
         case unknown(String)
     }
@@ -276,6 +303,7 @@ public struct FieldInfo: Decodable, Equatable, Identifiable, Sendable {
 
     private enum Key: String, CodingKey {
         case path, label, kind, unit, min, alpha, options, primitives, required, section, help, enabledBy
+        case maxLength, objectField
     }
 
     public init(
@@ -312,6 +340,8 @@ public struct FieldInfo: Decodable, Equatable, Identifiable, Sendable {
         case "mesh": kind = .mesh(primitives: try container.decode([ChoiceOption].self, forKey: .primitives))
         case "variant": kind = .variant(try container.decode([VariantOption].self, forKey: .options))
         case "object": kind = .object(required: try container.decodeIfPresent(Bool.self, forKey: .required) ?? false)
+        case "text": kind = .text(maxLength: try container.decode(Int.self, forKey: .maxLength))
+        case "liveValue": kind = .liveValue(objectField: try container.decode(String.self, forKey: .objectField))
         default: kind = .unknown(name)
         }
     }

@@ -133,6 +133,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("DeathAction", "execute"),
     ("Weapon", "fire"),
     ("Weapon", "reload"),
+    ("UIText", "show"),
+    ("UIText", "hide"),
 ];
 
 pub struct BindingsPlugin;

@@ -9,15 +9,16 @@ use serde_json::{Value, json};
 
 use crate::components::{
     AimControllerData, BindingsData, BodyKind, CameraData, CharacterMotorData, CheckpointData,
-    CollectibleData, ColliderData, ColliderShape, ComponentData, ContactDamageData,
+    CollectibleData, ColliderData, ColliderShape, ComponentData, ContactDamageData, CrosshairData,
     DeathActionData, DirectionalLightData, ENABLED_KEY, FirstPersonCameraData,
     FirstPersonControllerData, FollowTargetData, HealthData, InteractableData, KillZoneData,
     MeshRendererData, MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData, ScoreData,
-    ThirdPersonCameraData, TimerData, TopDownCameraData, TransformData, WeaponData, to_value,
+    ThirdPersonCameraData, TimerData, TopDownCameraData, TransformData, UI_TEXT_MAX_LENGTH,
+    UiTextData, WeaponData, to_value,
 };
 
 /// Bumped when the shape of the catalog changes.
-pub const CATALOG_VERSION: u32 = 8;
+pub const CATALOG_VERSION: u32 = 9;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -259,6 +260,19 @@ pub enum FieldKind {
     /// `{"box": {"size": […]}}`.
     Variant {
         options: Vec<VariantOption>,
+    },
+    /// Free text of at most `max_length` characters.
+    Text {
+        #[serde(rename = "maxLength")]
+        max_length: usize,
+    },
+    /// A value of the running game, `Component.key`, read from the object
+    /// chosen in the field `object_field` of the same component, or from
+    /// this object when that field is empty. The editor offers the live
+    /// values of the behaviors that object has.
+    LiveValue {
+        #[serde(rename = "objectField")]
+        object_field: &'static str,
     },
 }
 
@@ -793,6 +807,8 @@ fn build() -> Vec<ComponentInfo> {
         contact_damage(),
         death_action(),
         interactable(),
+        ui_text(),
+        crosshair(),
         ComponentInfo {
             id: "hydro.kill_zone",
             version: 1,
@@ -1698,6 +1714,135 @@ fn timer() -> ComponentInfo {
     }
 }
 
+fn ui_text() -> ComponentInfo {
+    let point = |min| FieldKind::Number {
+        unit: "pt",
+        min: Some(min),
+    };
+    ComponentInfo {
+        synonyms: vec![
+            "hud", "label", "text", "ui", "interface", "message", "score display", "health bar",
+        ],
+        fields: vec![
+            field(
+                &["text"],
+                "Text",
+                FieldKind::Text {
+                    max_length: UI_TEXT_MAX_LENGTH,
+                },
+            )
+            .help("What is written. {value} is replaced by the value followed. The default font has no accents."),
+            field(&["source"], "Source", FieldKind::Object { required: false })
+                .help("The object whose value is shown. Empty: this object."),
+            field(
+                &["value"],
+                "Value",
+                FieldKind::LiveValue {
+                    object_field: "source",
+                },
+            )
+            .help("The value of the running game written in place of {value}. Empty: the text is shown as it is."),
+            field(
+                &["decimals"],
+                "Decimals",
+                FieldKind::Number {
+                    unit: "",
+                    min: Some(0.0),
+                },
+            )
+            .help("Digits after the decimal point of a number, from 0 to 3."),
+            field(
+                &["anchor"],
+                "Anchor",
+                FieldKind::Choice {
+                    options: vec![
+                        choice("topLeft", "Top Left"),
+                        choice("top", "Top"),
+                        choice("topRight", "Top Right"),
+                        choice("left", "Left"),
+                        choice("center", "Center"),
+                        choice("right", "Right"),
+                        choice("bottomLeft", "Bottom Left"),
+                        choice("bottom", "Bottom"),
+                        choice("bottomRight", "Bottom Right"),
+                    ],
+                },
+            )
+            .section("Layout")
+            .help("The corner, edge or center of the screen the text keeps to."),
+            field(&["offsetX"], "Offset X", point(-10_000.0))
+                .section("Layout")
+                .help("Distance from the anchor, toward the inside of the screen."),
+            field(&["offsetY"], "Offset Y", point(-10_000.0))
+                .section("Layout")
+                .help("Distance from the anchor, toward the inside of the screen."),
+            field(&["size"], "Size", point(1.0))
+                .section("Style")
+                .help("Height of the letters."),
+            field(&["color"], "Color", FieldKind::Color { alpha: true }).section("Style"),
+            field(&["visible"], "Visible at Start", FieldKind::Bool)
+                .section("Style")
+                .help("Shown when the game starts. The Show and Hide actions change it."),
+        ],
+        live: vec![
+            LiveInfo {
+                key: "text",
+                label: "Shown",
+                unit: "",
+            },
+            LiveInfo {
+                key: "visible",
+                label: "Visible",
+                unit: "",
+            },
+        ],
+        actions: vec![
+            signal("show", "Show", "Shows the text."),
+            signal("hide", "Hide", "Hides the text."),
+        ],
+        ..behavior(
+            "hydro.ui_text",
+            UiTextData::NAME,
+            "UI Text",
+            "Interface",
+            "A line of text over the game: a score, a health count, a message. It can show a value of the running game. Drawn in Play and in the exported game only.",
+            to_value(&UiTextData::default()),
+        )
+    }
+}
+
+fn crosshair() -> ComponentInfo {
+    let point = |min| FieldKind::Number {
+        unit: "pt",
+        min: Some(min),
+    };
+    ComponentInfo {
+        synonyms: vec![
+            "reticle",
+            "aim",
+            "sight",
+            "cursor",
+            "hud",
+            "ui",
+            "interface",
+        ],
+        fields: vec![
+            field(&["size"], "Size", point(0.5)).help("Length of each of the four bars."),
+            field(&["thickness"], "Thickness", point(0.5)).help("Width of the bars."),
+            field(&["gap"], "Gap", point(0.0)).help("Empty space at the center."),
+            field(&["color"], "Color", FieldKind::Color { alpha: true }),
+        ],
+        ..behavior(
+            "hydro.crosshair",
+            CrosshairData::NAME,
+            "Crosshair",
+            "Interface",
+            "The aiming mark at the exact center of the screen. Drawn in Play and in the exported game only.",
+            to_value(&CrosshairData::default()),
+        )
+    }
+}
+
 fn speed() -> FieldKind {
     FieldKind::Number {
         unit: "m/s",
@@ -1836,6 +1981,8 @@ pub fn normalized(name: &str, value: &Value) -> Value {
         FollowTargetData::NAME => through::<FollowTargetData>(value),
         KillZoneData::NAME => through::<KillZoneData>(value),
         CheckpointData::NAME => through::<CheckpointData>(value),
+        UiTextData::NAME => through::<UiTextData>(value),
+        CrosshairData::NAME => through::<CrosshairData>(value),
         TransformData::NAME => through::<TransformData>(value),
         MeshRendererData::NAME => through::<MeshRendererData>(value),
         CameraData::NAME => through::<CameraData>(value),

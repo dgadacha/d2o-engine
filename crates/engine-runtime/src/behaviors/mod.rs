@@ -14,6 +14,7 @@ pub mod follow;
 pub mod gameplay;
 pub mod health;
 pub mod input;
+pub mod interface;
 pub mod motor;
 pub mod world;
 
@@ -27,6 +28,8 @@ mod combat_tests;
 mod controller_tests;
 #[cfg(test)]
 mod follow_tests;
+#[cfg(test)]
+mod interface_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -46,6 +49,7 @@ pub use follow::FollowTarget;
 pub use gameplay::{Collectible, GameTimer, Interactable, Score};
 pub use health::{DamageApplied, DamageRequest, Died, HealRequest, Healed, Health, ReviveRequest};
 pub use input::{ActionMap, LookInput, MoveIntent, PlayerInput, PointerCapture};
+pub use interface::{Crosshair, UiText};
 pub use motor::{CharacterMotor, MotorSettings, PhysicsPose};
 pub use world::{
     Checkpoint, EnteredKillZone, KillZone, Layer, ReachedCheckpoint, RespawnPoint, Respawned,
@@ -70,6 +74,7 @@ impl Plugin for BehaviorsPlugin {
             combat::CombatPlugin,
             follow::FollowPlugin,
             world::WorldPlugin,
+            interface::InterfacePlugin,
         ))
         .add_systems(Update, cameras::want_pointer);
     }
@@ -81,74 +86,86 @@ impl Plugin for BehaviorsPlugin {
 /// Every object has its current position; behaviors add their own state.
 /// For the inspector during Play.
 pub fn live_values(world: &mut World) -> Value {
+    let mut query = world.query_filtered::<(Entity, &ObjectId), With<Transform>>();
+    let ids: Vec<_> = query
+        .iter(world)
+        .map(|(entity, id)| (entity, id.0))
+        .collect();
     let mut objects = Map::new();
-    let mut query = world.query::<(
-        &ObjectId,
-        &Transform,
-        Option<&Health>,
-        Option<&CharacterMotor>,
-        Option<&AimController>,
-        Option<&Score>,
-        Option<&GameTimer>,
-        Option<&Weapon>,
-        Option<&FollowTarget>,
-    )>();
-    for (id, transform, health, motor, aim, score, timer, weapon, follow) in query.iter(world) {
-        let mut components = Map::new();
-        components.insert(
-            "Transform".into(),
-            json!({"position": transform.translation.to_array()}),
-        );
-        if let Some(health) = health {
-            components.insert(
-                "Health".into(),
-                json!({"current": health.current(), "dead": health.is_dead()}),
-            );
-        }
-        if let Some(motor) = motor {
-            // Under the name of the component the motor comes from.
-            components.insert(
-                motor.source.into(),
-                json!({
-                    "grounded": motor.is_grounded(),
-                    "speed": (motor.ground_speed() * 100.0).round() / 100.0,
-                    "crouched": motor.is_crouched(),
-                }),
-            );
-        }
-        if let Some(score) = score {
-            components.insert("Score".into(), json!({"value": score.value()}));
-        }
-        if let Some(timer) = timer {
-            components.insert(
-                "Timer".into(),
-                json!({
-                    "time": (timer.time() * 10.0).round() / 10.0,
-                    "running": timer.is_running(),
-                }),
-            );
-        }
-        if let Some(follow) = follow {
-            components.insert(
-                "FollowTarget".into(),
-                json!({"chasing": follow.is_chasing()}),
-            );
-        }
-        if let Some(weapon) = weapon {
-            // A weapon that never reloads has no ammo to show.
-            let mut values = Map::new();
-            if let Some(ammo) = weapon.ammo() {
-                values.insert("ammo".into(), json!(ammo));
-            }
-            values.insert("reloading".into(), json!(weapon.is_reloading()));
-            components.insert("Weapon".into(), Value::Object(values));
-        }
-        if let Some(aim) = world_aim(aim) {
-            components.insert("AimController".into(), aim);
-        }
-        objects.insert(id.0.to_string(), Value::Object(components));
+    for (entity, id) in ids {
+        objects.insert(id.to_string(), Value::Object(object_live(world, entity)));
     }
     Value::Object(objects)
+}
+
+/// The live values of one object, by component name. Empty for an entity
+/// that is not a scene object.
+pub fn object_live(world: &World, entity: Entity) -> Map<String, Value> {
+    let mut components = Map::new();
+    let Ok(object) = world.get_entity(entity) else {
+        return components;
+    };
+    let Some(transform) = object.get::<Transform>() else {
+        return components;
+    };
+    components.insert(
+        "Transform".into(),
+        json!({"position": transform.translation.to_array()}),
+    );
+    if let Some(health) = object.get::<Health>() {
+        components.insert(
+            "Health".into(),
+            json!({"current": health.current(), "dead": health.is_dead()}),
+        );
+    }
+    if let Some(motor) = object.get::<CharacterMotor>() {
+        // Under the name of the component the motor comes from.
+        components.insert(
+            motor.source.into(),
+            json!({
+                "grounded": motor.is_grounded(),
+                "speed": (motor.ground_speed() * 100.0).round() / 100.0,
+                "crouched": motor.is_crouched(),
+            }),
+        );
+    }
+    if let Some(score) = object.get::<Score>() {
+        components.insert("Score".into(), json!({"value": score.value()}));
+    }
+    if let Some(timer) = object.get::<GameTimer>() {
+        components.insert(
+            "Timer".into(),
+            json!({
+                "time": (timer.time() * 10.0).round() / 10.0,
+                "running": timer.is_running(),
+            }),
+        );
+    }
+    if let Some(follow) = object.get::<FollowTarget>() {
+        components.insert(
+            "FollowTarget".into(),
+            json!({"chasing": follow.is_chasing()}),
+        );
+    }
+    if let Some(weapon) = object.get::<Weapon>() {
+        // A weapon that never reloads has no ammo to show.
+        let mut values = Map::new();
+        if let Some(ammo) = weapon.ammo() {
+            values.insert("ammo".into(), json!(ammo));
+        }
+        values.insert("reloading".into(), json!(weapon.is_reloading()));
+        components.insert("Weapon".into(), Value::Object(values));
+    }
+    if let Some(aim) = world_aim(object.get::<AimController>()) {
+        components.insert("AimController".into(), aim);
+    }
+    if let Some(text) = object.get::<UiText>() {
+        components.insert(
+            "UIText".into(),
+            json!({"text": text.shown(), "visible": text.is_visible()}),
+        );
+    }
+    components
 }
 
 /// Where an Aim Controller faces, in degrees around the vertical: 0 faces

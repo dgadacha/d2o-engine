@@ -25,6 +25,12 @@ bevy = { version = "=0.20.1", default-features = false, features = [
     "multi_threaded",
     "3d_bevy_render",
     "scene",
+    # Game interface (UI Text, Crosshair): the Play world and the player only;
+    # the editing world turns these plugins off (engine-editor-api).
+    "bevy_ui",
+    "bevy_ui_render",
+    "bevy_text",
+    "default_font",
 ] }
 bevy_rapier3d = { version = "=0.37.0", default-features = false, features = ["dim3"] }
 rquickjs = { version = "=0.15.0", default-features = false, features = ["std"] }

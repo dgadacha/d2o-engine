@@ -102,6 +102,8 @@ Des composants de gameplay génériques, ajoutés par **Add Component** et régl
 | [Interactable](docs/behaviors/interactable.md) | Un objet que le joueur utilise avec E, ou en y entrant |
 | [Kill Zone](docs/behaviors/kill-zone.md) | Volume qui renvoie un personnage à son point de réapparition, ou le tue |
 | [Checkpoint](docs/behaviors/checkpoint.md) | Point de réapparition, pris en y entrant |
+| [UI Text](docs/behaviors/ui-text.md) | Un texte à l'écran, qui peut montrer une valeur du jeu : santé, munitions, score |
+| [Crosshair](docs/behaviors/crosshair.md) | Le viseur au centre de l'écran |
 
 ## Architecture
 

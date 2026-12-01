@@ -15,4 +15,4 @@ Compte le temps de jeu et annonce une fois qu'il a fini.
 - Il compte au pas de simulation : même durée à toutes les cadences d'affichage, et il s'arrête pendant Pause.
 - Pendant Play, l'inspecteur affiche « Time » et « Running ».
 
-Limite : rien ne l'affiche encore dans le jeu.
+Pour le montrer dans le jeu : un [UI Text](ui-text.md) avec la valeur Timer › Time.

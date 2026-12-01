@@ -18,7 +18,9 @@ Le cahier des charges impose Rust stable, Bevy complet, egui, Rapier3D et QuickJ
 
 `Cargo.lock` est commité. La MSRV du workspace est 1.97.1, celle de Bevy 0.20.1.
 
-Bevy est compilé sans ses features par défaut. La liste retenue est `default_app`, `std`, `bevy_winit`, `multi_threaded`, `3d_bevy_render` et `scene`. Elle écarte la 2D, la manette, l'audio, l'UI Bevy et les backends web tant qu'un jalon n'en a pas besoin. Chaque ajout se fait dans le `Cargo.toml` racine.
+Bevy est compilé sans ses features par défaut. La liste retenue est `default_app`, `std`, `bevy_winit`, `multi_threaded`, `3d_bevy_render` et `scene`. Elle écarte la 2D, la manette, l'audio et les backends web tant qu'un jalon n'en a pas besoin. Chaque ajout se fait dans le `Cargo.toml` racine.
+
+Ajout du 2026-12-01, pour l'interface de jeu (UI Text, Crosshair) : `bevy_ui`, `bevy_ui_render`, `bevy_text` et `default_font` (FiraMono, 18 Ko, licence SIL OFL 1.1, ASCII seulement). Le groupe `ui` n'est pas pris : il ajoute le picking, les widgets et la plateforme par défaut. Le monde d'édition de Studio coupe ces plugins (`WorldKind::Editing` dans `engine-editor-api`) : l'interface de jeu n'existe qu'en Play et dans le jeu exporté. `bevy_ui` tire `bevy_sprite` et `bevy_ui_render` tire `bevy_sprite_render`, coupés eux aussi dans le monde d'édition.
 
 egui n'est jamais ajouté en dépendance directe : on passe par le ré-export `bevy_egui::egui`. La dernière version d'egui (0.37) n'est pas celle que bevy_egui attend (0.36).
 

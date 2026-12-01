@@ -11,20 +11,20 @@ use bevy_rapier3d::prelude::*;
 use engine_core::components::ComponentData as _;
 use engine_core::components::{
     AimControllerData, BindingsData, BodyKind, CameraData, CharacterMotorData, CheckpointData,
-    CollectibleData, ColliderData, ColliderShape, ContactDamageData, DeathActionData,
-    DirectionalLightData, FirstPersonCameraData, FirstPersonControllerData, FollowTargetData,
-    HealthData, InteractableData, KillZoneData, MeshRendererData, MeshSource, PlayerInputData,
-    PrimitiveShape, RigidBodyData, ScoreData, ThirdPersonCameraData, TimerData, TopDownCameraData,
-    TransformData, WeaponData,
+    CollectibleData, ColliderData, ColliderShape, ContactDamageData, CrosshairData,
+    DeathActionData, DirectionalLightData, FirstPersonCameraData, FirstPersonControllerData,
+    FollowTargetData, HealthData, InteractableData, KillZoneData, MeshRendererData, MeshSource,
+    PlayerInputData, PrimitiveShape, RigidBodyData, ScoreData, ThirdPersonCameraData, TimerData,
+    TopDownCameraData, TransformData, UiTextData, WeaponData,
 };
 use engine_core::scene::describe;
 
 use crate::behaviors::motor::{MotorSettings, controller_bundle};
 use crate::behaviors::world::trigger_bundle;
 use crate::behaviors::{
-    AimController, Bindings, CharacterMotor, Checkpoint, Collectible, ContactDamage, DeathAction,
-    FirstPersonCamera, FollowTarget, GameTimer, Health, Interactable, KillZone, Layer, PlayerInput,
-    RespawnPoint, Score, ThirdPersonCamera, TopDownCamera, Weapon,
+    AimController, Bindings, CharacterMotor, Checkpoint, Collectible, ContactDamage, Crosshair,
+    DeathAction, FirstPersonCamera, FollowTarget, GameTimer, Health, Interactable, KillZone, Layer,
+    PlayerInput, RespawnPoint, Score, ThirdPersonCamera, TopDownCamera, UiText, Weapon,
 };
 use engine_core::{ProjectFile, SceneFile, Uuid, io};
 
@@ -433,6 +433,14 @@ pub fn spawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
         }
         if let Some(timer) = object.enabled_component::<TimerData>() {
             world.entity_mut(entity).insert(GameTimer::new(&timer));
+        }
+        // The interface draws outside the object's hierarchy: an inactive
+        // object must not get one at all.
+        if active && let Some(text) = object.enabled_component::<UiTextData>() {
+            world.entity_mut(entity).insert(UiText::new(&text));
+        }
+        if active && let Some(crosshair) = object.enabled_component::<CrosshairData>() {
+            world.entity_mut(entity).insert(Crosshair::new(&crosshair));
         }
         if let Some(links) = object.component::<BindingsData>() {
             let index = world.resource::<ObjectIndex>();

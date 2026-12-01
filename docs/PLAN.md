@@ -66,7 +66,7 @@ Périmètre d'INFERNO : une carte de trois ou quatre salles, une arme à tir ins
 
 Bloquants d'une partie complète, à développer avant la création, chacun après accord :
 
-- [ ] Interface de jeu minimale : santé et munitions à l'écran, réticule, message de fin. Le moteur n'affiche aujourd'hui aucun texte en jeu (`bevy_ui` n'est pas compilé).
+- [x] Interface de jeu minimale : santé et munitions à l'écran, réticule, message de fin. Codée le 2026-12-01 (P2a) : UI Text, qui montre un texte ou une valeur du jeu, et Crosshair (`docs/behaviors/ui-text.md`, `docs/behaviors/crosshair.md`). Essayée par l'utilisateur le même jour. Limites : police ASCII sans accents, pas encore de notice de licence de la police (OFL) dans les jeux exportés.
 - [ ] Fin de partie et redémarrage : aucune action ne relance la scène.
 
 À confirmer pendant la création : le son (`bevy_audio` n'est pas compilé) ; une réserve de munitions et leur ramassage ; une action pour activer ou désactiver un objet (une porte passe aujourd'hui par Death Action) ; une arme visible, placée en enfant de la caméra ; une attaque à distance pour les ennemis ; le coût de 20 à 30 ennemis, à mesurer.
@@ -232,7 +232,7 @@ Source : `docs/NATIVE_BEHAVIORS.md`. Il remplace les étapes T2 à T11 ci-dessus
 | Liaisons événement → action | Manque | |
 | Prefabs avec overrides | Manque | Requis par Spawner et par Weapon en mode projectile |
 | Masques de collision | Manque | Requis par Weapon, Projectile, Contact Damage, Collectible, Kill Zone |
-| Audio Source, Animator, UI Text, Button | Manquent | |
+| Audio Source, Animator, Button | Manquent | UI Text et Crosshair existent depuis le 2026-12-01 |
 | Export `.app` | Manque | Le `player` autonome existe |
 | API TypeScript | Manque | Une VM QuickJS existe, avec limites de temps et de mémoire testées ; rien ne la relie aux objets. À valider par mesure avant de la retenir |
 | Console et diagnostics avant Play | Manque | |

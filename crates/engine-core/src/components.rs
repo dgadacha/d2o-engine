@@ -905,6 +905,147 @@ impl ComponentData for CheckpointData {
     const NAME: &'static str = "Checkpoint";
 }
 
+/// Where a piece of the game interface sits on the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UiAnchor {
+    #[default]
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Center,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+/// Longest text a UI Text accepts, in characters.
+pub const UI_TEXT_MAX_LENGTH: usize = 200;
+
+/// A line of text drawn over the game: a score, a health count, a message.
+/// Shown while the game runs, never in the editing view.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct UiTextData {
+    /// What is written. `{value}` is replaced by the value followed.
+    pub text: String,
+    /// The object whose value is shown. Empty: this object.
+    pub source: Option<uuid::Uuid>,
+    /// The value followed, `Component.key`, as `Health.current`. Empty:
+    /// the text is shown as it is.
+    pub value: String,
+    /// Digits after the decimal point of a number.
+    pub decimals: u32,
+    pub anchor: UiAnchor,
+    /// Distance from the anchor in points, toward the inside of the screen.
+    pub offset_x: f32,
+    pub offset_y: f32,
+    /// Height of the letters, in points.
+    pub size: f32,
+    /// sRGB color `[r, g, b, a]`, 0 to 1.
+    pub color: [f32; 4],
+    /// Shown when the game starts. Show and Hide change it while it runs.
+    pub visible: bool,
+}
+
+impl Default for UiTextData {
+    fn default() -> Self {
+        Self {
+            text: "{value}".into(),
+            source: None,
+            value: String::new(),
+            decimals: 0,
+            anchor: UiAnchor::default(),
+            offset_x: 24.0,
+            offset_y: 24.0,
+            size: 24.0,
+            color: [1.0; 4],
+            visible: true,
+        }
+    }
+}
+
+impl ComponentData for UiTextData {
+    const NAME: &'static str = "UIText";
+
+    fn validate(&self) -> Result<(), String> {
+        if self.text.chars().count() > UI_TEXT_MAX_LENGTH {
+            return Err(format!(
+                "text must be {UI_TEXT_MAX_LENGTH} characters or fewer"
+            ));
+        }
+        if !self.value.is_empty() && !self.value.contains('.') {
+            return Err("value must look like Component.key".into());
+        }
+        if self.decimals > 3 {
+            return Err("decimals must be 3 or fewer".into());
+        }
+        if !(self.offset_x.is_finite() && self.offset_y.is_finite()) {
+            return Err("offset must be a number".into());
+        }
+        if !(self.size.is_finite() && (1.0..=400.0).contains(&self.size)) {
+            return Err("size must be between 1 and 400".into());
+        }
+        unit_color("color", &self.color)
+    }
+}
+
+/// The aiming mark at the exact center of the screen. Shown while the game
+/// runs, never in the editing view.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CrosshairData {
+    /// Length of each bar, in points.
+    pub size: f32,
+    /// Width of the bars, in points.
+    pub thickness: f32,
+    /// Empty space at the center, in points.
+    pub gap: f32,
+    /// sRGB color `[r, g, b, a]`, 0 to 1.
+    pub color: [f32; 4],
+}
+
+impl Default for CrosshairData {
+    fn default() -> Self {
+        Self {
+            size: 8.0,
+            thickness: 2.0,
+            gap: 4.0,
+            color: [1.0, 1.0, 1.0, 0.9],
+        }
+    }
+}
+
+impl ComponentData for CrosshairData {
+    const NAME: &'static str = "Crosshair";
+
+    fn validate(&self) -> Result<(), String> {
+        for (label, value) in [("size", self.size), ("thickness", self.thickness)] {
+            if !(value.is_finite() && (0.5..=200.0).contains(&value)) {
+                return Err(format!("{label} must be between 0.5 and 200"));
+            }
+        }
+        if !(self.gap.is_finite() && (0.0..=200.0).contains(&self.gap)) {
+            return Err("gap must be between 0 and 200".into());
+        }
+        unit_color("color", &self.color)
+    }
+}
+
+/// Each component between 0 and 1.
+fn unit_color(label: &str, color: &[f32]) -> Result<(), String> {
+    if color
+        .iter()
+        .all(|value| value.is_finite() && (0.0..=1.0).contains(value))
+    {
+        Ok(())
+    } else {
+        Err(format!("{label} components must be between 0 and 1"))
+    }
+}
+
 /// Validates the JSON of a built-in component. Unknown names are accepted:
 /// they belong to a newer engine or to a plugin and must be preserved.
 pub fn validate_component(name: &str, value: &serde_json::Value) -> Result<(), String> {
@@ -938,6 +1079,8 @@ pub fn validate_component(name: &str, value: &serde_json::Value) -> Result<(), S
         FollowTargetData::NAME => check::<FollowTargetData>(value),
         KillZoneData::NAME => check::<KillZoneData>(value),
         CheckpointData::NAME => check::<CheckpointData>(value),
+        UiTextData::NAME => check::<UiTextData>(value),
+        CrosshairData::NAME => check::<CrosshairData>(value),
         TransformData::NAME => check::<TransformData>(value),
         MeshRendererData::NAME => check::<MeshRendererData>(value),
         CameraData::NAME => check::<CameraData>(value),

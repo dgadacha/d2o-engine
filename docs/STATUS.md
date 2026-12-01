@@ -37,6 +37,7 @@ Depuis la racine du dépôt :
 | Test de fumée du player sur `examples/basic-scene` et sur `templates/empty-3d/project` | 4 contrôles sur 4 chacun |
 | Phase 1, salle construite à la main par l'utilisateur depuis Empty 3D (2026-12-01) | Réussie. Fenêtre New Project : seules Empty 3D et First Person sélectionnables, les quatre autres en Coming Soon. Sol et quatre murs en cubes (saisie dans l'inspecteur, ⌘D, Rename), caméra et soleil réglés, gemme `.glb` importée puis ajoutée à la scène, Play et Stop, sauvegarde, fermeture et réouverture identiques, export puis lancement de `Salle.app` par double-clic dans le Finder : aucun avertissement de macOS, même image, ⌘Q quitte. L'utilisateur n'a signalé aucune gêne. |
 | Color grisé pour un modèle (2026-12-01) | Règle de catalogue `enabledBy` avec `present` (catalogue version 7). Tests : 216 Rust, 86 Swift, dont la règle seule et le vrai catalogue du moteur. Vérifié à l'écran par l'utilisateur : Color grisé sur la gemme avec son explication, actif sur un mur. CI de `a6d1d63` verte (macOS et Windows). Auto-test de référence sur `a6d1d63`, deux passes : 131 puis 133 sur 134. Échecs tous avec Studio hors du premier plan (fenêtre masquée : image du viewport noire ; touches relâchées à la perte du focus pendant le sprint et l'accroupi), le Mac étant utilisé pendant les passes. |
+| Interface de jeu, P2a (2026-12-01, non commité) | UI Text et Crosshair (catalogue version 9), features Bevy `bevy_ui`, `bevy_ui_render`, `bevy_text`, `default_font`, coupées dans le monde d'édition. Tests : 224 Rust (dont 6 sur l'interface : valeur suivie, Show et Hide, valeur absente, objet inactif, nœuds supprimés avec l'objet), 87 Swift (champs Text et Value, valeurs proposées). Player sur une copie du template First Person : texte et viseur dessinés, nets sur Retina. Auto-test : 136 sur 136, dont « a UI Text shows the health of the dummy as it changes » (HP 75 après un tir) ; capture du moteur dans Studio (`artifacts/studio-combat-game.png`) : texte en bas à gauche à 24 pt, viseur au centre exact du viewport. Première passe à 130 sur 136 avec la fenêtre masquée (Play à 1055 ms) : A/B le même jour, Mac au repos, avec et sans l'interface dans le monde de jeu : Play 326 contre 248 ms, mémoire avant les cycles 723 contre 705 Mio, écart du même ordre que le bruit entre deux passes. Sans les plugins de sprites, Play plante : `bevy_ui` en a besoin. Essayé par l'utilisateur dans Studio le même jour (projet Test FPS : Crosshair, UI Text « AMMO {value} » sur Weapon › Ammo en bas à gauche) : tout fonctionne. |
 | Presets réduits à Modern (2026-12-01) | Option de choix `comingSoon` (catalogue version 8), refus par le moteur. Tests : 218 Rust, 86 Swift. Auto-test : 129 sur 135, les trois contrôles des presets réussis (Arena refusé avec sa raison, Custom, retour à Modern avec Undo) ; les six échecs avec la fenêtre invisible dès le lancement (écran verrouillé ou fenêtre couverte). Menu vérifié à l'écran par l'utilisateur : quatre presets grisés « Coming Soon », Modern sélectionnable. |
 
 Tests Rust par crate : `engine-core` 48 (format de scène, commandes, historique, catalogue, écriture atomique, activation des comportements), `engine-runtime` 43 (Health ; le personnage dans un vrai monde physique : marche, sprint, diagonale, saut, marches, pentes, murs, capteurs, cadence d'affichage de 20 à 240 Hz ; caméra à la première personne), `engine-scripting` 7, `engine-editor-api` 12 (caméra, géométrie du picking et des gizmos), `engine-ffi` 6.
@@ -117,10 +118,10 @@ Images produites dans `artifacts/` et regardées : viewport (scène éclairée a
 | Ouverture d'un projet (création de la session) | 38 à 52 ms | — |
 | Créer un projet depuis Empty 3D et l'ouvrir | 420 ms | < 10 s |
 | Première image après l'attache du viewport | 118 à 135 ms | — |
-| Play : du clic à la première image du jeu | 200 à 310 ms | < 1 s |
+| Play : du clic à la première image du jeu | 200 à 310 ms ; 254 à 326 ms avec l'interface de jeu (P2a), environ 80 ms de plus | < 1 s |
 | Export d'un jeu | 240 à 260 ms | — |
-| Jeu exporté (scène d'exemple) | 53 Mio | runtime vide < 30 Mo |
-| `D2O Studio.app` | 134 Mio, dont 53 de runtime | < 100 Mo |
+| Jeu exporté (scène d'exemple) | 53 Mio ; 62 Mio avec l'interface de jeu (P2a) | runtime vide < 30 Mo |
+| `D2O Studio.app` | 134 Mio, dont 53 de runtime ; `Hydro Studio.app` 159 Mo avec l'interface de jeu (P2a), binaire 100,5 Mo au lieu de 85,3, player 65,6 Mo au lieu de 56,4 | < 100 Mo |
 | Empreinte mémoire au repos, Studio ouvert sur l'exemple | 348 Mo | < 300 Mo |
 
 **Un edit sur 1000 objets est proche de la limite.** Après chaque commande, le monde est reconstruit en entier depuis le document et Studio relit toute la scène. C'est simple et sûr ; à 1000 objets cela coûte 60 ms. Il faudra ne reconstruire que ce qui a changé avant de viser des scènes plus grandes.
@@ -174,7 +175,7 @@ Essais de M1 sur la mémoire, écran intégré seul : ombres de l'éditeur à 10
 13. Play (⌘R), Pause, Resume, Stop (⌘.) ; ajouter Health à un objet, le décocher, le recocher ; regarder la valeur « Current » pendant Play.
 14. ~~File > Export Game…, puis double-cliquer sur l'application exportée.~~ Fait par l'utilisateur le 2026-12-01 (phase 1) : lancée depuis le Finder sans avertissement, ⌘Q quitte.
 15. Laisser le Mac au repos pendant une passe complète de l'auto-test.
-16. **First Person** : créer un projet First Person, ⌘R, cliquer dans le viewport pour capturer la souris. Vérifier : le sens vertical de la souris (seul l'horizontal est testé), la fluidité à 120 Hz, ZQSD sur un clavier français, la rampe, la marche, le muret à sauter, la porte, le tunnel bas à passer accroupi (C), puis les quatre autres presets depuis l'inspecteur. Échap doit rendre le curseur.
+16. Fait par l'utilisateur le 2026-12-01 (essai guidé, preset Modern) : déplacement, sens vertical de la souris, rampe, marche, muret, porte, tunnel accroupi ; arme en Aim Camera sur une caisse avec Health et Death Action (dégâts, disparition, tir continu, R, caisse rendue au Stop) : tout fonctionne. Reste de la liste d'origine : **First Person** : créer un projet First Person, ⌘R, cliquer dans le viewport pour capturer la souris. Vérifier : le sens vertical de la souris (seul l'horizontal est testé), la fluidité à 120 Hz, ZQSD sur un clavier français, la rampe, la marche, le muret à sauter, la porte, le tunnel bas à passer accroupi (C), puis les quatre autres presets depuis l'inspecteur. Échap doit rendre le curseur.
 17. Exporter ce projet et le lancer par double-clic : capture de la souris au clic, Échap, puis ⌘Q pour quitter.
 
 ## Anomalies et limites connues
@@ -222,4 +223,4 @@ Essais de M1 sur la mémoire, écran intégré seul : ombres de l'éditeur à 10
 
 ## Prochaine tâche
 
-Empty 3D validé par l'utilisateur le 2026-12-01. Phase 2 (`docs/PLAN.md`) : conception de l'interface de jeu et du redémarrage, à faire accepter avant de coder, puis INFERNO.
+Empty 3D validé par l'utilisateur le 2026-12-01. Phase 2 (`docs/PLAN.md`) : interface de jeu (P2a) faite et essayée par l'utilisateur ; ensuite fin de partie et redémarrage (P2b), puis INFERNO.
