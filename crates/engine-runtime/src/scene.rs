@@ -13,9 +13,9 @@ use engine_core::components::{
     AimControllerData, BindingsData, BodyKind, CameraData, CharacterMotorData, CheckpointData,
     CollectibleData, ColliderData, ColliderShape, ContactDamageData, CrosshairData,
     DeathActionData, DirectionalLightData, FirstPersonCameraData, FirstPersonControllerData,
-    FollowTargetData, HealthData, InteractableData, KillZoneData, MeshRendererData, MeshSource,
-    PlayerInputData, PrimitiveShape, RigidBodyData, ScoreData, ThirdPersonCameraData, TimerData,
-    TopDownCameraData, TransformData, UiTextData, WeaponData,
+    FollowTargetData, GameFlowData, HealthData, InteractableData, KillZoneData, MeshRendererData,
+    MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData, ScoreData, ThirdPersonCameraData,
+    TimerData, TopDownCameraData, TransformData, UiTextData, WeaponData,
 };
 use engine_core::scene::describe;
 
@@ -23,8 +23,9 @@ use crate::behaviors::motor::{MotorSettings, controller_bundle};
 use crate::behaviors::world::trigger_bundle;
 use crate::behaviors::{
     AimController, Bindings, CharacterMotor, Checkpoint, Collectible, ContactDamage, Crosshair,
-    DeathAction, FirstPersonCamera, FollowTarget, GameTimer, Health, Interactable, KillZone, Layer,
-    PlayerInput, RespawnPoint, Score, ThirdPersonCamera, TopDownCamera, UiText, Weapon,
+    DeathAction, FirstPersonCamera, FollowTarget, GameFlow, GameTimer, Health, Interactable,
+    KillZone, Layer, PlayerInput, RespawnPoint, Score, ThirdPersonCamera, TopDownCamera, UiText,
+    Weapon,
 };
 use engine_core::{ProjectFile, SceneFile, Uuid, io};
 
@@ -433,6 +434,9 @@ pub fn spawn_scene(world: &mut World, scene: &SceneFile) -> Vec<Entity> {
         }
         if let Some(timer) = object.enabled_component::<TimerData>() {
             world.entity_mut(entity).insert(GameTimer::new(&timer));
+        }
+        if object.enabled_component::<GameFlowData>().is_some() {
+            world.entity_mut(entity).insert(GameFlow);
         }
         // The interface draws outside the object's hierarchy: an inactive
         // object must not get one at all.

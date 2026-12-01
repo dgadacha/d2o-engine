@@ -421,6 +421,50 @@ final class SceneSnapshotTests: XCTestCase {
         XCTAssertFalse(crate.active)
     }
 
+    func testIconsTellWhatAnObjectIsFor() throws {
+        let snapshot = try SceneSnapshot.decode(json)
+        let rig = try XCTUnwrap(snapshot.scene.objects.first { $0.name == "Rig" })
+        XCTAssertEqual(rig.systemImage(hasChildren: true), "folder", "an empty object with children is a group")
+        XCTAssertEqual(rig.systemImage(hasChildren: false), "circle.dotted")
+        XCTAssertEqual(rig.kind(hasChildren: true), "Group")
+        let camera = try XCTUnwrap(snapshot.scene.objects.first { $0.name == "Camera" })
+        XCTAssertEqual(camera.systemImage(hasChildren: true), "video")
+        func object(_ components: [String]) throws -> SceneObject {
+            let fields = components.map { "\"\($0)\":{}" }.joined(separator: ",")
+            let text = """
+                {"id":"00000000-0000-0000-0000-0000000000AA","name":"X","parent":null,"active":true,"components":{\(fields)}}
+                """
+            return try JSONDecoder().decode(SceneObject.self, from: Data(text.utf8))
+        }
+        XCTAssertEqual(try object(["Transform", "UIText"]).systemImage, "textformat")
+        XCTAssertEqual(try object(["Transform", "Crosshair"]).systemImage, "plus.viewfinder")
+        XCTAssertEqual(try object(["Transform", "GameFlow"]).systemImage, "flag.checkered")
+        XCTAssertEqual(try object(["MeshRenderer", "Health", "Collider"]).systemImage, "heart")
+        XCTAssertEqual(try object(["MeshRenderer", "Collider", "FirstPersonController"]).systemImage, "figure.walk")
+        XCTAssertEqual(try object(["Collider", "KillZone"]).kind, "Kill Zone")
+    }
+
+    func testGroupingPutsTheRootsOfTheSelectionUnderANewObject() throws {
+        let snapshot = try SceneSnapshot.decode(json)
+        let ids = snapshot.scene.objects.map(\.id)
+        let group = UUID()
+        // Rig and its Camera, and Crate: Camera goes with Rig. Mixed
+        // parents are not the case here: both are at the root.
+        let commands = try XCTUnwrap(snapshot.groupCommands([ids[2], ids[1], ids[0]], group: group, name: "Group"))
+        XCTAssertEqual(
+            commands,
+            [
+                .createObject(id: group, name: "Group", parent: nil, components: [:]),
+                .reparent(group, parent: nil, before: ids[0]),
+                .reparent(ids[0], parent: group, before: nil),
+                .reparent(ids[2], parent: group, before: nil),
+            ])
+        // Under different parents: the group goes to the root, at the end.
+        let mixed = try XCTUnwrap(snapshot.groupCommands([ids[1], ids[2]], group: group, name: "Group"))
+        XCTAssertEqual(mixed[1], .reparent(group, parent: nil, before: nil))
+        XCTAssertNil(snapshot.groupCommands([], group: group, name: "Group"))
+    }
+
     func testTransformDefaultsAndDegrees() throws {
         let snapshot = try SceneSnapshot.decode(json)
         let rig = snapshot.scene.objects[0].transform

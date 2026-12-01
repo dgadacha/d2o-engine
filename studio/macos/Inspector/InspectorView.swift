@@ -61,9 +61,13 @@ private struct InspectorHeader: View {
     @ObservedObject var model: StudioModel
     let objects: [SceneObject]
 
+    private func hasChildren(_ object: SceneObject) -> Bool {
+        model.snapshot?.scene.objects.contains { $0.parent == object.id } ?? false
+    }
+
     var body: some View {
         HStack(spacing: DS.Space.s) {
-            Image(systemName: objects.count == 1 ? objects[0].systemImage : "square.stack.3d.up")
+            Image(systemName: objects.count == 1 ? objects[0].systemImage(hasChildren: hasChildren(objects[0])) : "square.stack.3d.up")
                 .font(.system(size: 18))
                 .frame(width: 28, height: 28)
                 .foregroundStyle(DS.Color.textSecondary.color)
@@ -71,7 +75,7 @@ private struct InspectorHeader: View {
             VStack(alignment: .leading, spacing: DS.Space.xs) {
                 if objects.count == 1, let object = objects.first {
                     CommitTextField("Name", value: object.name) { model.rename(object.id, to: $0) }
-                    Text(object.kind).font(DS.Font.secondary).foregroundStyle(DS.Color.textSecondary.color)
+                    Text(object.kind(hasChildren: hasChildren(object))).font(DS.Font.secondary).foregroundStyle(DS.Color.textSecondary.color)
                 } else {
                     Text("\(objects.count) Objects").font(DS.Font.sectionTitle)
                     Text("Changes apply to all of them.")
@@ -151,7 +155,7 @@ private struct ComponentEditor: View {
             HStack {
                 Label(title, systemImage: ComponentPresentation.systemImage(name))
                     .font(DS.Font.sectionTitle)
-                Spacer(minLength: 0)
+                    .togglesDisclosure($isExpanded)
                 if info?.behavior == true {
                     // Off: the behavior keeps its settings and is absent from the game.
                     let enabled = SharedValue(objects.map { Optional($0.isEnabled(name)) })
@@ -239,6 +243,7 @@ private struct FieldSection<Content: View>: View {
             Text(title)
                 .font(DS.Font.body.weight(.semibold))
                 .foregroundStyle(DS.Color.textSecondary.color)
+                .togglesDisclosure($isExpanded)
         }
         .padding(.top, DS.Space.xs)
         .accessibilityLabel("\(title) section")
@@ -265,8 +270,12 @@ private struct EventsSection: View {
                 }
                 .frame(minHeight: DS.Size.row)
                 .help(event.description)
-                ForEach(links.filter { $0.binding.event == event.id }) { link in
-                    LinkRow(model: model, object: object, link: link, container: container)
+                let sameEvent = links.filter { $0.binding.event == event.id }
+                ForEach(Array(sameEvent.enumerated()), id: \.element.id) { position, link in
+                    LinkRow(
+                        model: model, object: object, link: link, container: container,
+                        previous: position > 0 ? sameEvent[position - 1] : nil,
+                        next: position + 1 < sameEvent.count ? sameEvent[position + 1] : nil)
                 }
             }
         }
@@ -334,6 +343,16 @@ private struct LinkRow: View {
     let object: SceneObject
     let link: IndexedLink
     let container: String
+    /// The links of the same event just before and after, which run
+    /// before and after this one.
+    var previous: IndexedLink? = nil
+    var next: IndexedLink? = nil
+
+    @State private var hovered = false
+
+    private func move(with other: IndexedLink, _ label: String) {
+        model.perform(label, IndexedLink.swap(link, other, of: object.id, in: container))
+    }
 
     var body: some View {
         let binding = link.binding
@@ -360,6 +379,23 @@ private struct LinkRow: View {
                 }
                 .accessibilityLabel("Change what \(model.catalog.describe(binding, in: model.snapshot)) asks")
                 Spacer(minLength: 0)
+                // Order: links of one event run from top to bottom.
+                if hovered && (previous != nil || next != nil) {
+                    Button { if let previous { move(with: previous, "Move Link Up") } } label: {
+                        Image(systemName: "chevron.up")
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(previous == nil)
+                    .help("Run this action earlier")
+                    .accessibilityLabel("Move up")
+                    Button { if let next { move(with: next, "Move Link Down") } } label: {
+                        Image(systemName: "chevron.down")
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(next == nil)
+                    .help("Run this action later")
+                    .accessibilityLabel("Move down")
+                }
                 Button {
                     model.perform("Remove Link", [.removeBinding(object.id, index: link.index)])
                 } label: {
@@ -371,6 +407,16 @@ private struct LinkRow: View {
             }
             .frame(minHeight: DS.Size.row)
             .help(problem ?? action?.description ?? "")
+            .contentShape(Rectangle())
+            .onHover { hovered = $0 }
+            .contextMenu {
+                Button("Move Up") { if let previous { move(with: previous, "Move Link Up") } }
+                    .disabled(previous == nil)
+                Button("Move Down") { if let next { move(with: next, "Move Link Down") } }
+                    .disabled(next == nil)
+                Divider()
+                Button("Remove Link") { model.perform("Remove Link", [.removeBinding(object.id, index: link.index)]) }
+            }
             ForEach(action?.parameters ?? [], id: \.name) { parameter in
                 PropertyRow(parameter.label) {
                     NumericField(
@@ -864,7 +910,7 @@ private struct AdvancedSection: View {
             }
             .padding(.top, DS.Space.xs)
         } label: {
-            Text("Advanced").font(DS.Font.sectionTitle)
+            Text("Advanced").font(DS.Font.sectionTitle).togglesDisclosure($isExpanded)
         }
         .padding(.horizontal, DS.Space.m)
         .padding(.vertical, DS.Space.s)

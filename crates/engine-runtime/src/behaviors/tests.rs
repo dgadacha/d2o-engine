@@ -74,6 +74,15 @@ pub(super) fn world(frame_hz: f64, motor: &str, extra: &[String]) -> App {
     )))
     .init_resource::<ObjectIndex>();
     spawn_scene(app.world_mut(), &scene);
+    // As a loaded game keeps it: Restart starts again from it.
+    app.insert_resource(crate::scene::SceneDocument {
+        project: engine_core::ProjectFile {
+            schema_version: 1,
+            name: "Test".into(),
+            main_scene: "scenes/Main.scene.json".into(),
+        },
+        scene,
+    });
     // Let the character settle on the floor.
     run(&mut app, 0.5, frame_hz);
     app

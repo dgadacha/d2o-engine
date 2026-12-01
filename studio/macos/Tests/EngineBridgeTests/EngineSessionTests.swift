@@ -137,7 +137,8 @@ final class EngineSessionTests: XCTestCase {
                 "Transform", "MeshRenderer", "Camera", "DirectionalLight", "Collider", "RigidBody", "Health",
                 "CharacterMotor", "PlayerInput", "FirstPersonCamera", "FirstPersonController", "ThirdPersonCamera",
                 "TopDownCamera", "AimController", "Score", "Collectible", "Timer", "FollowTarget", "Weapon",
-                "ContactDamage", "DeathAction", "Interactable", "UIText", "Crosshair", "KillZone",
+                "ContactDamage", "DeathAction", "Interactable", "GameFlow", "UIText", "Crosshair",
+                "KillZone",
                 "Checkpoint",
             ])
     }
@@ -192,6 +193,9 @@ final class EngineSessionTests: XCTestCase {
         XCTAssertEqual(text.fields.first { $0.label == "Source" }?.kind, .object(required: false))
         XCTAssertEqual(text.actions.map(\.id), ["show", "hide"])
         XCTAssertNotNil(catalog.component("Crosshair"))
+        let flow = try XCTUnwrap(catalog.component("GameFlow"))
+        XCTAssertEqual(flow.actions.map(\.id), ["end", "restart"])
+        XCTAssertEqual(flow.actions[1].parameters.map(\.name), ["delay"])
 
         let player: [String: JSONValue] = [
             "Transform": .object([:]), "Health": .object([:]), "Weapon": .object([:]),
@@ -200,6 +204,60 @@ final class EngineSessionTests: XCTestCase {
         XCTAssertEqual(choices.first, ComponentCatalog.LiveChoice(value: "Health.current", label: "Health › Current"))
         XCTAssertTrue(choices.contains { $0.value == "Weapon.ammo" })
         XCTAssertFalse(choices.contains { $0.value.hasPrefix("Score.") })
+    }
+
+    /// Group: the objects go under a new empty object in one step, keep
+    /// their place in the world, and one Undo takes the group away.
+    func testGroupingKeepsObjectsInPlaceAndIsOneUndoStep() throws {
+        let session = try EngineSession(projectRoot: try scratchProject())
+        defer { session.close() }
+        func snapshot() throws -> SceneSnapshot { try SceneSnapshot.decode(try session.sceneSnapshotJSON()) }
+        let before = try snapshot()
+        let roots = before.scene.objects.filter { $0.parent == nil }
+        XCTAssertGreaterThanOrEqual(roots.count, 2)
+        let chosen = Array(roots.prefix(2))
+        let group = UUID()
+        let commands = try XCTUnwrap(before.groupCommands(chosen.map(\.id), group: group, name: "Group"))
+        _ = try session.execute(requestJSON: try SceneTransaction("Group", commands).json())
+        let after = try snapshot()
+        XCTAssertEqual(after.object(group)?.name, "Group")
+        XCTAssertEqual(after.scene.objects.filter { $0.parent == nil }.first?.id, group, "in the place of the first")
+        for object in chosen {
+            let moved = try XCTUnwrap(after.object(object.id))
+            XCTAssertEqual(moved.parent, group)
+            XCTAssertEqual(moved.transform.position, object.transform.position, "\(object.name) did not move")
+        }
+        XCTAssertTrue(try session.undo())
+        XCTAssertEqual(try snapshot().scene.objects, before.scene.objects)
+    }
+
+    /// Two links of one event change places in one step, and one Undo puts
+    /// them back: the order they run in is the order shown.
+    func testLinksOfAnEventCanBeReordered() throws {
+        let session = try EngineSession(projectRoot: try scratchProject())
+        defer { session.close() }
+        let catalog = try ComponentCatalog.decode(try EngineSession.catalogJSON())
+        let container = try XCTUnwrap(catalog.bindingsComponent)
+        func snapshot() throws -> SceneSnapshot { try SceneSnapshot.decode(try session.sceneSnapshotJSON()) }
+        func run(_ label: String, _ commands: [SceneCommand]) throws {
+            _ = try session.execute(requestJSON: try SceneTransaction(label, commands).json())
+        }
+        let cube = try XCTUnwrap(try snapshot().scene.objects.first { $0.name == "Cube" })
+        try run("Add", [.addComponent(cube.id, component: "Timer", value: nil), .addComponent(cube.id, component: "Score", value: nil)])
+        let timer = try XCTUnwrap(catalog.component("Timer"))
+        let score = try XCTUnwrap(catalog.component("Score"))
+        let add = EventLink.new(from: "Timer", event: "finished", to: cube.id, component: score, action: score.actions[0])
+        let reset = EventLink.new(from: "Timer", event: "finished", to: cube.id, component: score, action: score.actions[1])
+        try run("Link", [.addBinding(cube.id, add), .addBinding(cube.id, reset)])
+        let links = try XCTUnwrap(try snapshot().object(cube.id)).bindings(in: container)
+        XCTAssertEqual(links.map(\.binding.action), ["add", "reset"])
+        XCTAssertEqual(timer.name, "Timer")
+
+        try run("Move Link Up", IndexedLink.swap(links[1], links[0], of: cube.id, in: container))
+        XCTAssertEqual(try XCTUnwrap(try snapshot().object(cube.id)).bindings(in: container).map(\.binding.action), ["reset", "add"])
+        XCTAssertEqual(try snapshot().bindingProblems, [])
+        _ = try session.undo()
+        XCTAssertEqual(try XCTUnwrap(try snapshot().object(cube.id)).bindings(in: container).map(\.binding.action), ["add", "reset"])
     }
 
     /// A link made the way the inspector makes it goes through the engine,

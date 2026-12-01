@@ -95,6 +95,7 @@ struct SceneNavigatorView: View {
             }
         } else {
             commandButton("object.newChild")
+            commandButton("object.group")
             Divider()
             commandButton("object.rename")
             commandButton("edit.duplicate")
@@ -129,7 +130,7 @@ private struct NodeRows: View {
                 DisclosureGroup(isExpanded: expansion(of: node.id)) {
                     NodeRows(model: model, nodes: children, collapsed: $collapsed, forceExpanded: forceExpanded)
                 } label: {
-                    ObjectRow(model: model, object: node.object)
+                    ObjectRow(model: model, object: node.object, hasChildren: true)
                 }
                 .tag(node.id)
             } else {
@@ -150,13 +151,14 @@ private struct NodeRows: View {
 private struct ObjectRow: View {
     @ObservedObject var model: StudioModel
     let object: SceneObject
+    var hasChildren = false
     @State private var name = ""
     @State private var isTargeted = false
     @FocusState private var nameFocused: Bool
 
     var body: some View {
         HStack(spacing: DS.Space.s) {
-            Image(systemName: object.systemImage)
+            Image(systemName: object.systemImage(hasChildren: hasChildren))
                 .frame(width: DS.Size.icon)
                 .foregroundStyle(DS.Color.textSecondary.color)
                 .accessibilityHidden(true)
@@ -192,7 +194,7 @@ private struct ObjectRow: View {
             in: RoundedRectangle(cornerRadius: DS.Radius.control)
         )
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(object.name), \(object.kind)\(object.active ? "" : ", inactive")")
+        .accessibilityLabel("\(object.name), \(object.kind(hasChildren: hasChildren))\(object.active ? "" : ", inactive")")
         // Drag carries every selected object when the row is part of the selection.
         .draggable(object.id.uuidString)
         .dropDestination(for: String.self) { items, _ in

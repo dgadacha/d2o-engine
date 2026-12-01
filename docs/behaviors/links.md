@@ -8,6 +8,8 @@ Ce n'est pas un langage visuel : une liaison relie un événement à une action,
 
 Chaque comportement qui annonce des événements a une section **Events**. Le bouton « + » à droite d'un événement ouvre la liste des objets qui ont au moins une action, puis leurs actions. Le lien apparaît sous l'événement, avec ses paramètres et un bouton « − » pour le retirer. Cliquer sur le lien lui-même rouvre la même liste : choisir une autre action le remplace sur place, en une étape d'annulation, en gardant les paramètres que la nouvelle action a aussi.
 
+Les liaisons d'un même événement tournent de haut en bas. Au survol d'un lien, deux flèches le font monter ou descendre ; le clic droit propose aussi Move Up, Move Down et Remove Link. Un déplacement s'annule en une étape.
+
 Un lien qui ne tournera pas porte un avertissement et dit pourquoi : cible supprimée, comportement retiré, action inconnue, paramètre manquant, comportement source éteint, boucle. Il n'est jamais supprimé à ta place et il n'empêche pas Play.
 
 ## Événements et actions disponibles
@@ -23,6 +25,8 @@ Un lien qui ne tournera pas porte un avertissement et dit pourquoi : cible suppr
 | Death Action | On Executed | Execute |
 | Interactable | On Interact | |
 | Weapon | On Fired, On Hit, On Reloaded | Fire, Reload |
+| Game Flow | | End Game, Restart (delay) |
+| UI Text | | Show, Hide |
 
 Un test compare cette liste à ce que le jeu annonce et exécute réellement, dans les deux sens.
 

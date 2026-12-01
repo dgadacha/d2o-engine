@@ -5,7 +5,8 @@ import Foundation
 /// A command names the single thing that changes: setting the X position
 /// sends the path `["position", "0"]` and one number.
 public enum SceneCommand: Equatable, Sendable, Encodable {
-    case createObject(name: String, parent: UUID?, components: [String: JSONValue])
+    /// `id` left out: the engine picks one and reports it.
+    case createObject(id: UUID? = nil, name: String, parent: UUID?, components: [String: JSONValue])
     case deleteObjects([UUID])
     case duplicateObjects([UUID])
     case rename(UUID, String)
@@ -28,8 +29,9 @@ public enum SceneCommand: Equatable, Sendable, Encodable {
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: Key.self)
         switch self {
-        case .createObject(let name, let parent, let components):
+        case .createObject(let id, let name, let parent, let components):
             try container.encode("createObject", forKey: .type)
+            try container.encodeIfPresent(id.map { $0.uuidString.lowercased() }, forKey: .id)
             try container.encode(name, forKey: .name)
             try container.encode(parent, forKey: .parent)
             try container.encode(components, forKey: .components)
@@ -168,6 +170,25 @@ extension SceneSnapshot {
             }
             return true
         }
+    }
+
+    /// The commands that put `ids` under a new empty object `group`, named
+    /// `name`, in one step. The group takes the place of the first of them
+    /// in the list, under their parent when they share one, at the root
+    /// otherwise. Nothing moves in the world. Nil when nothing is selected.
+    public func groupCommands(_ ids: [UUID], group: UUID, name: String) -> [SceneCommand]? {
+        let chosen = Set(roots(of: ids))
+        // In list order, not in the order they were selected.
+        let members = scene.objects.filter { chosen.contains($0.id) }
+        guard let first = members.first else { return nil }
+        let parents = Set(members.map(\.parent))
+        let parent = parents.count == 1 ? first.parent : nil
+        var commands: [SceneCommand] = [
+            .createObject(id: group, name: name, parent: parent, components: [:]),
+            .reparent(group, parent: parent, before: parents.count == 1 ? first.id : nil),
+        ]
+        commands += members.map { .reparent($0.id, parent: group, before: nil) }
+        return commands
     }
 
     /// Siblings of an object, itself included, in display order.

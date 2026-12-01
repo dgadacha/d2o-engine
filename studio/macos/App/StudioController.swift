@@ -361,7 +361,10 @@ final class StudioController {
             StudioCommand(
                 id: "file.save", category: .file, title: { "Save" }, systemImage: "square.and.arrow.down.on.square",
                 shortcut: KeyShortcut("s"), isEnabled: { [unowned self] in hasProject && model.edit.modified },
-                perform: { [unowned self] in model.save() }))
+                perform: { [unowned self] in
+                    NotificationCenter.default.post(name: .commitPendingEdits, object: nil)
+                    model.save()
+                }))
         commands.register(
             StudioCommand(
                 id: "file.importModel", category: .file, title: { "Import Model…" },
@@ -409,6 +412,14 @@ final class StudioController {
                 id: "edit.duplicate", category: .edit, title: { "Duplicate" }, systemImage: "plus.square.on.square",
                 shortcut: KeyShortcut("d"), isEnabled: { [unowned self] in hasSelection },
                 perform: { [unowned self] in model.duplicateSelection() }))
+        commands.register(
+            StudioCommand(
+                id: "object.group", category: .object, title: { "Group" }, systemImage: "folder",
+                shortcut: KeyShortcut("g"), isEnabled: { [unowned self] in hasSelection && canEditScene },
+                perform: { [unowned self] in
+                    workspace?.split.setVisible(.navigator, true)
+                    model.groupSelection()
+                }))
         commands.register(
             StudioCommand(
                 id: "edit.delete", category: .edit, title: { "Delete" }, systemImage: "trash",
@@ -505,7 +516,11 @@ final class StudioController {
                 title: { [unowned self] in model.edit.play == .paused ? "Resume" : "Play" },
                 systemImage: "play.fill", shortcut: KeyShortcut("r"),
                 isEnabled: { [unowned self] in hasProject && model.edit.play != .playing },
-                perform: { [unowned self] in model.play() }))
+                perform: { [unowned self] in
+                    // A value typed but not yet entered counts.
+                    NotificationCenter.default.post(name: .commitPendingEdits, object: nil)
+                    model.play()
+                }))
         commands.register(
             StudioCommand(
                 id: "run.pause", category: .run, title: { "Pause" }, systemImage: "pause.fill",

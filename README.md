@@ -54,6 +54,8 @@ open "dist/Hydro Studio.app"
 
 Puis **New Project…**, template **First Person**, et **⌘R**. Un clic dans le viewport capture la souris ; Échap la rend.
 
+Pour apprendre à construire un jeu : [le manuel](docs/wiki/Home.md), et son [tutoriel d'un petit FPS](docs/wiki/tutoriels/premier-fps.md).
+
 | Action | Touches |
 | --- | --- |
 | Se déplacer | W A S D ou les flèches (Z Q S D sur un clavier français) |
@@ -102,6 +104,7 @@ Des composants de gameplay génériques, ajoutés par **Add Component** et régl
 | [Interactable](docs/behaviors/interactable.md) | Un objet que le joueur utilise avec E, ou en y entrant |
 | [Kill Zone](docs/behaviors/kill-zone.md) | Volume qui renvoie un personnage à son point de réapparition, ou le tue |
 | [Checkpoint](docs/behaviors/checkpoint.md) | Point de réapparition, pris en y entrant |
+| [Game Flow](docs/behaviors/game-flow.md) | Termine la partie et la relance, par des liaisons |
 | [UI Text](docs/behaviors/ui-text.md) | Un texte à l'écran, qui peut montrer une valeur du jeu : santé, munitions, score |
 | [Crosshair](docs/behaviors/crosshair.md) | Le viseur au centre de l'écran |
 
@@ -158,6 +161,7 @@ Studio se teste aussi lui-même : il pilote ses vraies fenêtres, joue au templa
 
 | Document | Contenu |
 | --- | --- |
+| [`docs/wiki/`](docs/wiki/Home.md) | **Le manuel** : apprendre à utiliser Hydro Studio, avec un tutoriel |
 | [`docs/STATUS.md`](docs/STATUS.md) | Ce qui a été vérifié, les mesures, les limites |
 | [`docs/PLAN.md`](docs/PLAN.md) | Les jalons et ce qui reste à faire |
 | [`docs/adr/`](docs/adr) | Les décisions techniques |

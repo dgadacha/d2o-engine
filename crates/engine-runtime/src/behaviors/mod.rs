@@ -10,6 +10,7 @@ pub mod cameras;
 pub mod combat;
 pub mod death;
 pub mod first_person;
+pub mod flow;
 pub mod follow;
 pub mod gameplay;
 pub mod health;
@@ -26,6 +27,8 @@ mod camera_tests;
 mod combat_tests;
 #[cfg(test)]
 mod controller_tests;
+#[cfg(test)]
+mod flow_tests;
 #[cfg(test)]
 mod follow_tests;
 #[cfg(test)]
@@ -45,6 +48,7 @@ pub use cameras::{ThirdPersonCamera, TopDownCamera};
 pub use combat::{ContactDamage, Weapon};
 pub use death::DeathAction;
 pub use first_person::FirstPersonCamera;
+pub use flow::{GameFlow, GameFlowState};
 pub use follow::FollowTarget;
 pub use gameplay::{Collectible, GameTimer, Interactable, Score};
 pub use health::{DamageApplied, DamageRequest, Died, HealRequest, Healed, Health, ReviveRequest};
@@ -75,6 +79,7 @@ impl Plugin for BehaviorsPlugin {
             follow::FollowPlugin,
             world::WorldPlugin,
             interface::InterfacePlugin,
+            flow::GameFlowPlugin,
         ))
         .add_systems(Update, cameras::want_pointer);
     }
@@ -158,6 +163,18 @@ pub fn object_live(world: &World, entity: Entity) -> Map<String, Value> {
     }
     if let Some(aim) = world_aim(object.get::<AimController>()) {
         components.insert("AimController".into(), aim);
+    }
+    if object.contains::<GameFlow>() {
+        let state = world
+            .get_resource::<GameFlowState>()
+            .copied()
+            .unwrap_or_default();
+        let mut values = Map::new();
+        values.insert("ended".into(), json!(state.is_ended()));
+        if let Some(left) = state.restart_in() {
+            values.insert("restartIn".into(), json!((left * 10.0).ceil() / 10.0));
+        }
+        components.insert("GameFlow".into(), Value::Object(values));
     }
     if let Some(text) = object.get::<UiText>() {
         components.insert(

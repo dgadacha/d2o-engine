@@ -220,6 +220,17 @@ final class StudioModel: ObservableObject {
         perform("Delete", [.deleteObjects(snapshot.roots(of: selection))])
     }
 
+    /// Puts the selection under a new empty object, which is then selected.
+    func groupSelection() {
+        let group = UUID()
+        guard let snapshot, let commands = snapshot.groupCommands(selection, group: group, name: "Group"),
+            perform("Group", commands) != nil
+        else { return }
+        select(ordered: [group])
+        // Named right away, in the list.
+        renamingID = group
+    }
+
     func duplicateSelection() {
         guard let snapshot, !selection.isEmpty else { return }
         perform("Duplicate", [.duplicateObjects(snapshot.roots(of: selection))])

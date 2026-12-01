@@ -128,21 +128,51 @@ public struct SceneObject: Decodable, Equatable, Identifiable, Sendable {
         components[component]?.value(at: ["enabled"])?.bool != false
     }
 
-    /// SF Symbol that tells the kind of object at a glance.
-    public var systemImage: String {
-        if components["Camera"] != nil { return "video" }
-        if components["DirectionalLight"] != nil { return "sun.max" }
-        if components["MeshRenderer"] != nil { return "cube" }
-        if components["Collider"] != nil { return "square.dashed" }
-        return "circle.dotted"
+    /// SF Symbol that tells what the object is for, at a glance: its camera
+    /// or light, else its main behavior, else its shape. An empty object
+    /// with children is a group: a folder.
+    public func systemImage(hasChildren: Bool) -> String {
+        role.systemImage == Self.empty && hasChildren ? "folder" : role.systemImage
     }
 
+    public var systemImage: String { role.systemImage }
+
+    private static let empty = "circle.dotted"
+
     /// Words VoiceOver reads for the kind of object.
-    public var kind: String {
-        if components["Camera"] != nil { return "Camera" }
-        if components["DirectionalLight"] != nil { return "Light" }
-        if components["MeshRenderer"] != nil { return "Mesh" }
-        return "Empty object"
+    public var kind: String { role.kind }
+
+    /// The kind of object as the inspector names it: a group when it is an
+    /// empty object with children.
+    public func kind(hasChildren: Bool) -> String {
+        role.systemImage == Self.empty && hasChildren ? "Group" : role.kind
+    }
+
+    private var role: (systemImage: String, kind: String) {
+        // The first match wins: a crate with Health shows a heart, not a cube.
+        let roles: [(component: String, systemImage: String, kind: String)] = [
+            ("Camera", "video", "Camera"),
+            ("DirectionalLight", "sun.max", "Light"),
+            ("FirstPersonController", "figure.walk", "Character"),
+            ("CharacterMotor", "figure.walk", "Character"),
+            ("UIText", "textformat", "Text"),
+            ("Crosshair", "plus.viewfinder", "Crosshair"),
+            ("GameFlow", "flag.checkered", "Game Flow"),
+            ("Timer", "timer", "Timer"),
+            ("Score", "number", "Score"),
+            ("KillZone", "xmark.octagon", "Kill Zone"),
+            ("Checkpoint", "flag", "Checkpoint"),
+            ("Collectible", "star", "Collectible"),
+            ("Interactable", "hand.tap", "Interactable"),
+            ("ContactDamage", "flame", "Damage Zone"),
+            ("Health", "heart", "Object with health"),
+            ("MeshRenderer", "cube", "Mesh"),
+            ("Collider", "square.dashed", "Collider"),
+        ]
+        if let match = roles.first(where: { components[$0.component] != nil }) {
+            return (match.systemImage, match.kind)
+        }
+        return (Self.empty, "Empty object")
     }
 }
 

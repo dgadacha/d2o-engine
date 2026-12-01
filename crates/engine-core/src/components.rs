@@ -905,6 +905,15 @@ impl ComponentData for CheckpointData {
     const NAME: &'static str = "Checkpoint";
 }
 
+/// Ends and restarts the game. It has no settings: links ask it for End
+/// Game and Restart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct GameFlowData {}
+
+impl ComponentData for GameFlowData {
+    const NAME: &'static str = "GameFlow";
+}
+
 /// Where a piece of the game interface sits on the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1079,6 +1088,7 @@ pub fn validate_component(name: &str, value: &serde_json::Value) -> Result<(), S
         FollowTargetData::NAME => check::<FollowTargetData>(value),
         KillZoneData::NAME => check::<KillZoneData>(value),
         CheckpointData::NAME => check::<CheckpointData>(value),
+        GameFlowData::NAME => check::<GameFlowData>(value),
         UiTextData::NAME => check::<UiTextData>(value),
         CrosshairData::NAME => check::<CrosshairData>(value),
         TransformData::NAME => check::<TransformData>(value),

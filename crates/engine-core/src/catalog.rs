@@ -11,14 +11,14 @@ use crate::components::{
     AimControllerData, BindingsData, BodyKind, CameraData, CharacterMotorData, CheckpointData,
     CollectibleData, ColliderData, ColliderShape, ComponentData, ContactDamageData, CrosshairData,
     DeathActionData, DirectionalLightData, ENABLED_KEY, FirstPersonCameraData,
-    FirstPersonControllerData, FollowTargetData, HealthData, InteractableData, KillZoneData,
-    MeshRendererData, MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData, ScoreData,
-    ThirdPersonCameraData, TimerData, TopDownCameraData, TransformData, UI_TEXT_MAX_LENGTH,
-    UiTextData, WeaponData, to_value,
+    FirstPersonControllerData, FollowTargetData, GameFlowData, HealthData, InteractableData,
+    KillZoneData, MeshRendererData, MeshSource, PlayerInputData, PrimitiveShape, RigidBodyData,
+    ScoreData, ThirdPersonCameraData, TimerData, TopDownCameraData, TransformData,
+    UI_TEXT_MAX_LENGTH, UiTextData, WeaponData, to_value,
 };
 
 /// Bumped when the shape of the catalog changes.
-pub const CATALOG_VERSION: u32 = 9;
+pub const CATALOG_VERSION: u32 = 10;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -807,6 +807,7 @@ fn build() -> Vec<ComponentInfo> {
         contact_damage(),
         death_action(),
         interactable(),
+        game_flow(),
         ui_text(),
         crosshair(),
         ComponentInfo {
@@ -1714,6 +1715,61 @@ fn timer() -> ComponentInfo {
     }
 }
 
+fn game_flow() -> ComponentInfo {
+    ComponentInfo {
+        synonyms: vec![
+            "game over",
+            "win",
+            "lose",
+            "victory",
+            "defeat",
+            "restart",
+            "reset",
+            "end",
+            "level",
+        ],
+        live: vec![
+            LiveInfo {
+                key: "ended",
+                label: "Ended",
+                unit: "",
+            },
+            LiveInfo {
+                key: "restartIn",
+                label: "Restart In",
+                unit: " s",
+            },
+        ],
+        actions: vec![
+            signal(
+                "end",
+                "End Game",
+                "Freezes the game: physics, behaviors and controls stop. The picture and the interface stay. A restart lifts it.",
+            ),
+            SignalInfo {
+                parameters: vec![ParameterInfo {
+                    name: "delay",
+                    label: "Delay",
+                    kind: "number",
+                }],
+                ..signal(
+                    "restart",
+                    "Restart",
+                    "Starts the scene again from the beginning after Delay seconds. Asked again while waiting, it is ignored.",
+                )
+            },
+        ],
+        ..behavior(
+            "hydro.game_flow",
+            GameFlowData::NAME,
+            "Game Flow",
+            "Gameplay",
+            "Ends and restarts the game, through links: the player dies, End Game, then Restart after a few seconds.",
+            to_value(&GameFlowData::default()),
+        )
+    }
+}
+
 fn ui_text() -> ComponentInfo {
     let point = |min| FieldKind::Number {
         unit: "pt",
@@ -1981,6 +2037,7 @@ pub fn normalized(name: &str, value: &Value) -> Value {
         FollowTargetData::NAME => through::<FollowTargetData>(value),
         KillZoneData::NAME => through::<KillZoneData>(value),
         CheckpointData::NAME => through::<CheckpointData>(value),
+        GameFlowData::NAME => through::<GameFlowData>(value),
         UiTextData::NAME => through::<UiTextData>(value),
         CrosshairData::NAME => through::<CrosshairData>(value),
         TransformData::NAME => through::<TransformData>(value),

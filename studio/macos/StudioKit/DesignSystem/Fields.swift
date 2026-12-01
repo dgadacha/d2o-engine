@@ -81,6 +81,7 @@ public struct NumericField: View {
         }
         .help(problem?.message ?? label)
         .onAppear { text = shown }
+        .onReceive(NotificationCenter.default.publisher(for: .commitPendingEdits)) { _ in if focused { commit() } }
         .onChange(of: value) { if !focused { text = shown } }
         .onChange(of: focused) {
             if !focused {
@@ -146,6 +147,13 @@ public struct Vector3Field: View {
 }
 
 /// A line of text sent on Return or when the field is left, if it changed.
+extension Notification.Name {
+    /// Asks a field being typed in to commit now, before a command that
+    /// reads the scene (Play, Save). Posted and handled on the main thread,
+    /// so the edit is in the scene when the command runs.
+    public static let commitPendingEdits = Notification.Name("HydroCommitPendingEdits")
+}
+
 public struct CommitTextField: View {
     private let label: String
     private let value: String
@@ -181,6 +189,7 @@ public struct CommitTextField: View {
             .frame(height: 22)
             .background(DS.Color.control.color, in: RoundedRectangle(cornerRadius: DS.Radius.control))
             .onAppear { text = value }
+            .onReceive(NotificationCenter.default.publisher(for: .commitPendingEdits)) { _ in if focused { commit() } }
             .onChange(of: value) { if !focused { text = value } }
             .onChange(of: focused) {
                 if !focused {

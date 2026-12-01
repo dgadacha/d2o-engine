@@ -1437,8 +1437,26 @@ final class SelfTest {
                         ]),
                     ]),
                 .createObject(name: "Crosshair", parent: nil, components: ["Transform": .object([:]), "Crosshair": .object([:])]),
+                .createObject(name: "Game", parent: nil, components: ["Transform": .object([:]), "GameFlow": .object([:])]),
             ])
         let hud = interface?.created.first
+        // When the dummy dies: End Game, then Restart after 2 seconds.
+        if let game = interface?.created.last, let container = model.catalog.bindingsComponent,
+            let flow = model.catalog.component("GameFlow"),
+            let end = flow.actions.first(where: { $0.id == "end" }),
+            let restart = flow.actions.first(where: { $0.id == "restart" })
+        {
+            model.perform(
+                "Link Game Flow",
+                [
+                    .addBinding(dummy, .new(from: "Health", event: "died", to: game, component: flow, action: end)),
+                    .addBinding(dummy, .new(from: "Health", event: "died", to: game, component: flow, action: restart)),
+                ])
+            model.setProperty(
+                component: container, path: ["links", "1", "parameters", "delay"], value: .number(2), label: "Change Delay",
+                on: [dummy])
+        }
+        let game = interface?.created.last
 
         commands.perform("run.play")
         guard await waitUntil(3, { model.edit.play == .playing }) else {
@@ -1486,6 +1504,15 @@ final class SelfTest {
             health() == 0 && dead == true,
             "health \(health() ?? -1), dead: \(dead.map { "\($0)" } ?? "?"); " + windowState(window))
         savePicture(of: window, named: "studio-combat.png")
+        let ended = game.flatMap { model.live.values[$0]?["GameFlow"]?.value(at: ["ended"])?.bool }
+        check("the death of the dummy ends the game through a link", ended == true, "ended: \(ended.map { "\($0)" } ?? "?")")
+        await settle(2.2)
+        let endedAfter = game.flatMap { model.live.values[$0]?["GameFlow"]?.value(at: ["ended"])?.bool }
+        let shownAfter = hud.flatMap { model.live.values[$0]?["UIText"]?.value(at: ["text"])?.string }
+        check(
+            "Restart starts the scene again after its delay: the dummy is alive, the game runs",
+            health() == 100 && endedAfter == false && shownAfter == "HP 100",
+            "health \(health() ?? -1), ended: \(endedAfter.map { "\($0)" } ?? "?"), shown: \(shownAfter ?? "nothing")")
         commands.perform("run.stop")
         _ = await waitUntil(3) { model.edit.play == .stopped }
         check(

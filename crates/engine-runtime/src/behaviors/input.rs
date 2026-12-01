@@ -164,10 +164,13 @@ impl Plugin for InputPlugin {
 fn read_look(
     motion: Option<Res<AccumulatedMouseMotion>>,
     capture: Res<PointerCapture>,
+    flow: Option<Res<super::flow::GameFlowState>>,
     mut look: ResMut<LookInput>,
 ) {
+    // An ended game does not turn the view either.
+    let ended = flow.is_some_and(|flow| flow.is_ended());
     look.0 = match motion {
-        Some(motion) if capture.granted => motion.delta,
+        Some(motion) if capture.granted && !ended => motion.delta,
         _ => Vec2::ZERO,
     };
 }

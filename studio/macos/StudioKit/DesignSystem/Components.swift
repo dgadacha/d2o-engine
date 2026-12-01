@@ -92,6 +92,16 @@ public struct Vector3Value: View {
     }
 }
 
+extension View {
+    /// Makes the whole title of a disclosure group, and the empty space
+    /// after it, open and close the group: not only its arrow.
+    public func togglesDisclosure(_ isExpanded: Binding<Bool>) -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { withAnimation(.easeInOut(duration: 0.15)) { isExpanded.wrappedValue.toggle() } }
+    }
+}
+
 /// Collapsible section of the inspector.
 public struct ComponentSection<Content: View>: View {
     private let title: String
@@ -112,8 +122,7 @@ public struct ComponentSection<Content: View>: View {
         } label: {
             Label(title, systemImage: systemImage)
                 .font(DS.Font.sectionTitle)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                .togglesDisclosure($isExpanded)
         }
         .padding(.horizontal, DS.Space.m)
         .padding(.vertical, DS.Space.s)

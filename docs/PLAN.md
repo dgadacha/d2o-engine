@@ -36,7 +36,7 @@ Priorités tant que First Person n'est pas validé : la stabilité du moteur ; l
 5. Améliorer le moteur et l'éditeur en conséquence, par des fonctions génériques, chacune après accord.
 6. Reprendre la création du jeu.
 7. Tester les performances, la stabilité, la sauvegarde et l'export autonome.
-8. Documenter les fonctionnalités.
+8. Documenter les fonctionnalités : la fiche côté utilisateur (`docs/behaviors/`) et le manuel pour apprendre à utiliser Hydro (`docs/wiki/`), dans le même commit que le code.
 9. Attendre la validation de l'utilisateur avant le template suivant.
 
 ### Étape 0 — Recentrage (2026-12-01)
@@ -67,7 +67,7 @@ Périmètre d'INFERNO : une carte de trois ou quatre salles, une arme à tir ins
 Bloquants d'une partie complète, à développer avant la création, chacun après accord :
 
 - [x] Interface de jeu minimale : santé et munitions à l'écran, réticule, message de fin. Codée le 2026-12-01 (P2a) : UI Text, qui montre un texte ou une valeur du jeu, et Crosshair (`docs/behaviors/ui-text.md`, `docs/behaviors/crosshair.md`). Essayée par l'utilisateur le même jour. Limites : police ASCII sans accents, pas encore de notice de licence de la police (OFL) dans les jeux exportés.
-- [ ] Fin de partie et redémarrage : aucune action ne relance la scène.
+- [x] Fin de partie et redémarrage : aucune action ne relance la scène. Fait le 2026-12-01 (P2b) : Game Flow, actions End Game et Restart (`docs/behaviors/game-flow.md`), essayé par l'utilisateur.
 
 À confirmer pendant la création : le son (`bevy_audio` n'est pas compilé) ; une réserve de munitions et leur ramassage ; une action pour activer ou désactiver un objet (une porte passe aujourd'hui par Death Action) ; une arme visible, placée en enfant de la caméra ; une attaque à distance pour les ennemis ; le coût de 20 à 30 ennemis, à mesurer.
 

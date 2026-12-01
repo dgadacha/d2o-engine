@@ -104,6 +104,7 @@ final class MainMenuBuilder: NSObject, NSMenuDelegate {
         newObject.submenu = newMenu
         object.addItem(newObject)
         object.addItem(item("object.newChild"))
+        object.addItem(item("object.group"))
         object.addItem(.separator())
         object.addItem(item("object.rename"))
         object.addItem(.separator())

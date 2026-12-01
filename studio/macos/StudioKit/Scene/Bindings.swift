@@ -95,6 +95,17 @@ extension SceneObject {
     }
 }
 
+extension IndexedLink {
+    /// The commands that swap two links of `object`, in one step: they then
+    /// run in the other order.
+    public static func swap(_ a: IndexedLink, _ b: IndexedLink, of object: UUID, in container: String) -> [SceneCommand] {
+        [
+            .setProperty(object, component: container, path: ["links", "\(a.index)"], value: b.binding.json),
+            .setProperty(object, component: container, path: ["links", "\(b.index)"], value: a.binding.json),
+        ]
+    }
+}
+
 extension ComponentCatalog {
     /// What `object` can be asked to do: every action of its behaviors.
     public func actions(of object: SceneObject) -> [(component: ComponentInfo, action: SignalInfo)] {

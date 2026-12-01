@@ -78,7 +78,7 @@ pub struct AimPlugin;
 impl Plugin for AimPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PointerPosition>()
-            .add_systems(Update, aim);
+            .add_systems(Update, aim.run_if(super::flow::game_runs));
     }
 }
 
