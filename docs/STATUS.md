@@ -35,6 +35,8 @@ Depuis la racine du dépôt :
 | `git status` sur `examples/`, `benchmarks/`, `templates/` après les passes | propre : l'auto-test n'édite que des copies temporaires |
 | Scènes livrées dans la forme exacte de Save (test `shipped_scenes_are_stored_as_save_writes_them`) | OK après réécriture : ouvrir puis sauver ne réordonne plus rien |
 | Test de fumée du player sur `examples/basic-scene` et sur `templates/empty-3d/project` | 4 contrôles sur 4 chacun |
+| Phase 1, salle construite à la main par l'utilisateur depuis Empty 3D (2026-12-01) | Réussie. Fenêtre New Project : seules Empty 3D et First Person sélectionnables, les quatre autres en Coming Soon. Sol et quatre murs en cubes (saisie dans l'inspecteur, ⌘D, Rename), caméra et soleil réglés, gemme `.glb` importée puis ajoutée à la scène, Play et Stop, sauvegarde, fermeture et réouverture identiques, export puis lancement de `Salle.app` par double-clic dans le Finder : aucun avertissement de macOS, même image, ⌘Q quitte. L'utilisateur n'a signalé aucune gêne. |
+| Color grisé pour un modèle (2026-12-01) | Règle de catalogue `enabledBy` avec `present` (catalogue version 7). Tests : 216 Rust, 86 Swift, dont la règle seule et le vrai catalogue du moteur. Vérifié à l'écran par l'utilisateur : Color grisé sur la gemme avec son explication, actif sur un mur. Auto-test non relancé après ce changement. |
 
 Tests Rust par crate : `engine-core` 48 (format de scène, commandes, historique, catalogue, écriture atomique, activation des comportements), `engine-runtime` 43 (Health ; le personnage dans un vrai monde physique : marche, sprint, diagonale, saut, marches, pentes, murs, capteurs, cadence d'affichage de 20 à 240 Hz ; caméra à la première personne), `engine-scripting` 7, `engine-editor-api` 12 (caméra, géométrie du picking et des gizmos), `engine-ffi` 6.
 
@@ -169,7 +171,7 @@ Essais de M1 sur la mémoire, écran intégré seul : ombres de l'éditeur à 10
 11. Outils : W, E, R puis glisser chaque poignée ; Échap pendant un glisser ; F pour cadrer ; cliquer un objet, puis le vide.
 12. Déposer un `.glb` du Finder sur l'onglet Assets, puis double-cliquer dessus.
 13. Play (⌘R), Pause, Resume, Stop (⌘.) ; ajouter Health à un objet, le décocher, le recocher ; regarder la valeur « Current » pendant Play.
-14. File > Export Game…, puis double-cliquer sur l'application exportée : elle n'a été lancée que par son binaire, jamais par le Finder.
+14. ~~File > Export Game…, puis double-cliquer sur l'application exportée.~~ Fait par l'utilisateur le 2026-12-01 (phase 1) : lancée depuis le Finder sans avertissement, ⌘Q quitte.
 15. Laisser le Mac au repos pendant une passe complète de l'auto-test.
 16. **First Person** : créer un projet First Person, ⌘R, cliquer dans le viewport pour capturer la souris. Vérifier : le sens vertical de la souris (seul l'horizontal est testé), la fluidité à 120 Hz, ZQSD sur un clavier français, la rampe, la marche, le muret à sauter, la porte, le tunnel bas à passer accroupi (C), puis les quatre autres presets depuis l'inspecteur. Échap doit rendre le curseur.
 17. Exporter ce projet et le lancer par double-clic : capture de la souris au clic, Échap, puis ⌘Q pour quitter.
@@ -219,4 +221,4 @@ Essais de M1 sur la mémoire, écran intégré seul : ombres de l'éditeur à 10
 
 ## Prochaine tâche
 
-Phase 1 de la stratégie du 2026-12-01 (`docs/PLAN.md`) : l'utilisateur construit une salle éclairée depuis Empty 3D, guidé pas à pas dans Studio.
+Empty 3D validé par l'utilisateur le 2026-12-01. Phase 2 (`docs/PLAN.md`) : conception de l'interface de jeu et du redémarrage, à faire accepter avant de coder, puis INFERNO.

@@ -52,11 +52,11 @@ Empty 3D n'a pas de jeu associé. Critère de validation : depuis Empty 3D, l'ut
 
 Limites déjà relevées dans le code, à confirmer pendant cette construction : une seule sorte de lumière (directionnelle), sans réglage de la lumière ambiante ; pas d'aimantation à la grille ; pas de copier-coller ; une couleur par primitive, sans texture ; seul l'import `.glb`.
 
-- [ ] Construction de la salle, guidée pas à pas
-- [ ] Améliorations génériques retenues, une à une
-- [ ] Performances, stabilité, sauvegarde, export autonome
-- [ ] Documentation
-- [ ] Validation par l'utilisateur
+- [x] Construction de la salle, guidée pas à pas (2026-12-01)
+- [x] Améliorations génériques retenues, une à une : aucune gêne signalée par l'utilisateur. Corrigé à sa demande : le champ Color d'un Mesh Renderer est grisé pour un modèle, avec son explication, par une règle générique du catalogue (`present`, catalogue version 7). Constats gardés dans le kanban : renommage par le menu seulement ; aucun réglage d'ambiance ni de ciel ; aucune lampe
+- [x] Sauvegarde, réouverture et export autonome vérifiés à la main, jeu exporté lancé depuis le Finder ; suite active verte (étape 0)
+- [x] Documentation : `docs/STATUS.md`
+- [x] Validation par l'utilisateur (2026-12-01). Empty 3D est validé ; la phase 2 commence.
 
 ### Phase 2 — First Person et INFERNO
 

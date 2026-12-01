@@ -166,6 +166,13 @@ final class EngineSessionTests: XCTestCase {
         XCTAssertNotNil(controller.fields.first { $0.label == "Jump Velocity" }?.help)
         // Components without sections are one ungrouped list, as before.
         XCTAssertEqual(catalog.component("Health")?.groups.map(\.section), [nil])
+        // The color of a Mesh Renderer counts for a primitive, not for a model.
+        let renderer = try XCTUnwrap(catalog.component("MeshRenderer"))
+        let color = try XCTUnwrap(renderer.fields.first { $0.label == "Color" })
+        XCTAssertEqual(color.enabledBy?.isMet(in: renderer.default), true)
+        let model = JSONValue.object(["mesh": .object(["model": .string("models/gem.glb")])])
+        XCTAssertEqual(color.enabledBy?.isMet(in: model), false)
+        XCTAssertNotNil(color.help)
     }
 
     /// A link made the way the inspector makes it goes through the engine,

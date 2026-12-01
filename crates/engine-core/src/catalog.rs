@@ -17,7 +17,7 @@ use crate::components::{
 };
 
 /// Bumped when the shape of the catalog changes.
-pub const CATALOG_VERSION: u32 = 6;
+pub const CATALOG_VERSION: u32 = 7;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -163,10 +163,16 @@ pub struct FieldInfo {
     pub enabled_by: Option<EnabledBy>,
 }
 
+/// When a dimmed property matters: the value at `path` equals `equals`, or,
+/// with `present`, there is a value at `path` at all. `present` is for a
+/// choice stored as an object with one key, such as `{"primitive": "cube"}`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EnabledBy {
     pub path: Vec<&'static str>,
-    pub equals: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub equals: Option<Value>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub present: bool,
 }
 
 impl FieldInfo {
@@ -184,7 +190,8 @@ impl FieldInfo {
     fn when(mut self, path: &[&'static str]) -> Self {
         self.enabled_by = Some(EnabledBy {
             path: path.to_vec(),
-            equals: Value::Bool(true),
+            equals: Some(Value::Bool(true)),
+            present: false,
         });
         self
     }
@@ -192,7 +199,18 @@ impl FieldInfo {
     fn when_equals(mut self, path: &[&'static str], value: &'static str) -> Self {
         self.enabled_by = Some(EnabledBy {
             path: path.to_vec(),
-            equals: Value::from(value),
+            equals: Some(Value::from(value)),
+            present: false,
+        });
+        self
+    }
+
+    /// Dimmed unless something is at `path`.
+    fn when_present(mut self, path: &[&'static str]) -> Self {
+        self.enabled_by = Some(EnabledBy {
+            path: path.to_vec(),
+            equals: None,
+            present: true,
         });
         self
     }
@@ -357,7 +375,9 @@ fn build() -> Vec<ComponentInfo> {
                         ],
                     },
                 ),
-                field(&["color"], "Color", FieldKind::Color { alpha: true }),
+                field(&["color"], "Color", FieldKind::Color { alpha: true })
+                    .help("Color of a primitive shape. A model keeps its own materials.")
+                    .when_present(&["mesh", "primitive"]),
             ],
         },
         ComponentInfo {
@@ -1991,6 +2011,45 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The color of a Mesh Renderer only matters for a primitive: a model
+    /// keeps its own materials, so the field is dimmed and says why.
+    #[test]
+    fn the_color_of_a_mesh_renderer_is_dimmed_for_a_model() {
+        let value: Value = serde_json::from_str(&to_json()).unwrap();
+        let renderer = value["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|info| info["name"] == "MeshRenderer")
+            .unwrap();
+        let color = renderer["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|field| field["label"] == "Color")
+            .unwrap();
+        assert_eq!(
+            color["enabledBy"],
+            json!({"path": ["mesh", "primitive"], "present": true})
+        );
+        assert!(color["help"].as_str().unwrap().contains("model"));
+        // The older rules keep their shape: no `present` key.
+        let controller = value["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|info| info["name"] == "FirstPersonController")
+            .unwrap();
+        let rules: Vec<&Value> = controller["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|field| field.get("enabledBy"))
+            .collect();
+        assert!(!rules.is_empty());
+        assert!(rules.iter().all(|rule| rule.get("present").is_none()));
     }
 
     #[test]

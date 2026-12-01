@@ -3,7 +3,7 @@ import Foundation
 /// The engine's description of the built-in components
 /// (crates/engine-core/src/catalog.rs). The inspector is built from it.
 public struct ComponentCatalog: Decodable, Equatable, Sendable {
-    public static let supportedVersion = 6
+    public static let supportedVersion = 7
 
     public let version: Int
     public let components: [ComponentInfo]
@@ -162,13 +162,18 @@ public struct PresetInfo: Decodable, Equatable, Sendable {
     }
 }
 
-/// A property that only matters while another one has a given value.
+/// A property that only matters while another one has a given value, or,
+/// with `present`, while there is a value at `path` at all (a choice stored
+/// as an object with one key, such as `{"primitive": "cube"}`).
 public struct EnabledBy: Decodable, Equatable, Sendable {
     public let path: [String]
-    public let equals: JSONValue
+    public let equals: JSONValue?
+    public let present: Bool?
 
     public func isMet(in data: JSONValue?) -> Bool {
-        data?.value(at: path) == equals
+        let value = data?.value(at: path)
+        if present == true { return value != nil }
+        return value == equals
     }
 }
 

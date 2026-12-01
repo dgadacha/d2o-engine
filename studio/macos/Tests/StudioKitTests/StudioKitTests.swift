@@ -669,6 +669,26 @@ final class CatalogTests: XCTestCase {
         XCTAssertEqual(old.component("Camera")?.stableID, "Camera")
     }
 
+    /// A rule with `present` is met when there is a value at its path at all:
+    /// the color of a primitive matters, the color of a model does not.
+    func testDimmingByThePresenceOfAKey() throws {
+        let json = """
+            {"version":7,"components":[
+              {"name":"Renderer","title":"Renderer","category":"Rendering","description":"Draws.",
+               "default":{"mesh":{"primitive":"cube"},"color":[1,1,1,1]},
+               "fields":[
+                 {"path":["color"],"label":"Color","kind":"color","alpha":true,
+                  "enabledBy":{"path":["mesh","primitive"],"present":true}}]}
+            ]}
+            """
+        let renderer = try XCTUnwrap(try ComponentCatalog.decode(json).component("Renderer"))
+        let rule = try XCTUnwrap(renderer.fields[0].enabledBy)
+        XCTAssertTrue(rule.isMet(in: renderer.default))
+        let model = JSONValue.object(["mesh": .object(["model": .string("models/gem.glb")])])
+        XCTAssertFalse(rule.isMet(in: model))
+        XCTAssertFalse(rule.isMet(in: nil))
+    }
+
     func testSectionsHelpDimmingAndComputedValues() throws {
         let json = """
             {"version":5,"components":[
