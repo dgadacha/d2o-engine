@@ -637,7 +637,7 @@ impl EditorSession {
     /// The accent the user chose in macOS, sRGB from 0 to 1. The selection
     /// of the viewport is drawn in it. The game never sees it.
     pub fn set_accent_color(&mut self, red: f32, green: f32, blue: f32) {
-        self.tools_mut().accent = Some(Color::srgb(red, green, blue));
+        self.tools_mut().set_accent(red, green, blue);
     }
 
     /// Abandons the gizmo drag in progress, if any. Takes effect on the next tick.
@@ -934,17 +934,17 @@ fn json_floats(values: &[f32]) -> serde_json::Value {
 mod tests {
     use super::*;
 
-    /// The accent Studio sends reaches the tools that draw the selection.
+    /// The accent the host sends is what the selection is drawn in. Tested on
+    /// the tools: a whole session opens a window system, which a test thread
+    /// must not do on macOS.
     #[test]
     fn the_accent_sent_by_the_host_colors_the_selection() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/basic-scene");
-        let mut session = EditorSession::new(&root).expect("the example opens");
+        let mut tools = EditorTools::with_grid();
         assert_eq!(
-            session.tools().accent,
-            None,
+            tools.accent, None,
             "macOS's default blue until the host says"
         );
-        session.set_accent_color(1.0, 0.25, 0.5);
-        assert_eq!(session.tools().accent, Some(Color::srgb(1.0, 0.25, 0.5)));
+        tools.set_accent(1.0, 0.25, 0.5);
+        assert_eq!(tools.accent, Some(Color::srgb(1.0, 0.25, 0.5)));
     }
 }

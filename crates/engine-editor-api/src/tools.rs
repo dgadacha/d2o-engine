@@ -97,6 +97,12 @@ pub struct EditorTools {
 }
 
 impl EditorTools {
+    /// The accent the user chose in macOS, sRGB from 0 to 1: the selection
+    /// is drawn in it from now on.
+    pub fn set_accent(&mut self, red: f32, green: f32, blue: f32) {
+        self.accent = Some(Color::srgb(red, green, blue));
+    }
+
     /// Tools as a new session has them: selection tool, grid shown.
     pub fn with_grid() -> Self {
         Self {
