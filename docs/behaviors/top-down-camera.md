@@ -2,6 +2,8 @@
 
 Identifiant : `hydro.top_down_camera`, version 1. Catégorie : Camera.
 
+Développement suspendu depuis le 2026-12-01, avec le template Top Down (« Coming Soon ») : le composant reste disponible et testé.
+
 Regarde une cible d'en haut, sous un angle fixe, et la suit. Le pointeur reste libre, pour viser avec. Elle a besoin d'un composant Camera sur le même objet et ne cohabite ni avec First Person Camera ni avec Third Person Camera.
 
 ## Propriétés

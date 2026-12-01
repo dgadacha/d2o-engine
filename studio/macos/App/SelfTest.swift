@@ -26,6 +26,12 @@ final class SelfTest {
     private let reportURL: URL
     private var report = Report()
 
+    /// The Third Person and Top Down templates are set aside (Coming Soon)
+    /// while First Person is being validated. Their checks are kept here, off.
+    /// To bring them back: turn this on and set `"availability": "available"`
+    /// in their template.json.
+    private static let setAsideTemplateChecks = false
+
     init(controller: StudioController, reportURL: URL) {
         self.controller = controller
         controller.presentsAlerts = false
@@ -285,7 +291,11 @@ final class SelfTest {
         await editingChecks(original: project)
         await playChecks(original: project)
         await firstPersonChecks(original: project)
-        await followCameraChecks(original: project)
+        if Self.setAsideTemplateChecks {
+            await followCameraChecks(original: project)
+        } else {
+            report.notes.append("Third Person and Top Down checks are off: those templates are Coming Soon.")
+        }
         await linkChecks(original: project)
         await combatChecks(original: project)
 
@@ -671,9 +681,10 @@ final class SelfTest {
         // Templates shipped inside the application.
         let library = controller.templates
         check(
-            "bundled templates are valid: one or more available, Platformer and Isometric announced only",
-            library.issues.isEmpty && !library.available.isEmpty
-                && ["platformer", "isometric"].allSatisfy { id in library.templates.contains { $0.id == id && !$0.isAvailable } },
+            "bundled templates are valid: Empty 3D and First Person available, the four others announced only",
+            library.issues.isEmpty && library.available.map(\.id) == ["empty-3d", "first-person"]
+                && library.templates.filter { !$0.isAvailable }.map(\.id)
+                    == ["third-person", "top-down", "platformer", "isometric"],
             "available: \(library.available.map(\.id)), coming soon: \(library.templates.filter { !$0.isAvailable }.map(\.id)), issues: \(library.issues.map(\.reason))")
 
         // New project from the bundled template.
@@ -1335,12 +1346,14 @@ final class SelfTest {
         NSApp.sendEvent(event)
     }
 
-    /// Arms the player of a Top Down project and shoots at a dummy with real
-    /// clicks in the viewport: the game gets the button, the pointer stays free.
+    /// Builds a player in an Empty 3D project, arms it from Add Component and
+    /// shoots at a dummy with real clicks in the viewport. Without a first
+    /// person camera the game does not want the pointer: the click goes to the
+    /// game and the pointer stays free.
     private func combatChecks(original: URL) async {
         let commands = controller.commands
-        guard let template = controller.templates.available.first(where: { $0.id == "top-down" }) else {
-            check("the Top Down template is available for the combat checks", false)
+        guard let template = controller.templates.available.first(where: { $0.id == "empty-3d" }) else {
+            check("the Empty 3D template is available for the combat checks", false)
             return
         }
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("d2o-combat-\(UUID().uuidString)")
@@ -1359,33 +1372,53 @@ final class SelfTest {
             return
         }
         guard await waitUntil(5, { model.viewport?.isAttached == true && model.projectName == "Combat Test" }),
-            let view = model.viewport, let window = view.window,
-            let player = model.snapshot?.scene.objects.first(where: { $0.components["PlayerInput"] != nil })
+            let view = model.viewport, let window = view.window
         else {
             check("a project for the combat checks is created", false, controller.lastReportedError ?? "")
             return
         }
-        // A dummy 4 m in front of the player, that is disabled when it dies.
+        // A floor, a player facing -Z, and a dummy 4 m in front of it that is
+        // disabled when it dies.
         let number = { (value: Double) in JSONValue.number(value) }
+        let vector = { (values: [Double]) in JSONValue.array(values.map(number)) }
         let result = model.perform(
-            "Add Dummy",
+            "Add Combat Scene",
             [
+                .createObject(
+                    name: "Floor", parent: nil,
+                    components: [
+                        "Transform": .object(["position": vector([0, -0.5, 0]), "scale": vector([20, 1, 20])]),
+                        "MeshRenderer": .object(["mesh": .object(["primitive": .string("cube")]), "color": vector([0.5, 0.5, 0.5, 1])]),
+                        "Collider": .object(["shape": .object(["box": .object(["size": vector([1, 1, 1])])])]),
+                    ]),
+                .createObject(
+                    name: "Player", parent: nil,
+                    components: [
+                        "Transform": .object(["position": vector([0, 0.95, 0])]),
+                        "MeshRenderer": .object(["mesh": .object(["primitive": .string("capsule")]), "color": vector([0.2, 0.4, 0.9, 1])]),
+                        "Collider": .object(["shape": .object(["capsule": .object(["radius": number(0.35), "height": number(1.8)])])]),
+                        "CharacterMotor": .object([:]),
+                        "PlayerInput": .object([:]),
+                    ]),
                 .createObject(
                     name: "Dummy", parent: nil,
                     components: [
-                        "Transform": .object(["position": .array([0, 1, 2].map(number)), "scale": .array([1, 2, 1].map(number))]),
-                        "MeshRenderer": .object(["mesh": .object(["primitive": .string("cube")]), "color": .array([0.9, 0.2, 0.2, 1].map(number))]),
-                        "Collider": .object(["shape": .object(["box": .object(["size": .array([1, 1, 1].map(number))])])]),
+                        "Transform": .object(["position": vector([0, 1, -4]), "scale": vector([1, 2, 1])]),
+                        "MeshRenderer": .object(["mesh": .object(["primitive": .string("cube")]), "color": vector([0.9, 0.2, 0.2, 1])]),
+                        "Collider": .object(["shape": .object(["box": .object(["size": vector([1, 1, 1])])])]),
                         "Health": .object([:]),
                         "DeathAction": .object(["mode": .string("disable")]),
-                    ])
+                    ]),
             ])
-        model.addComponent("Weapon", on: [player.id])
-        await pause(0.3)
-        guard let dummy = result?.created.first else {
-            check("a dummy is added to shoot at", false, controller.lastReportedError ?? "")
+        guard let created = result?.created, created.count == 3,
+            let player = model.snapshot?.object(created[1])
+        else {
+            check("a player and a dummy are added to the scene", false, controller.lastReportedError ?? "")
             return
         }
+        let dummy = created[2]
+        model.addComponent("Weapon", on: [player.id])
+        await pause(0.3)
         check(
             "the player gets a Weapon from Add Component",
             model.snapshot?.object(player.id)?.components["Weapon"] != nil)
@@ -1410,7 +1443,7 @@ final class SelfTest {
         await settle(0.5)
         let ammo = liveNumber(player.id, "Weapon", ["ammo"])
         check(
-            "a click in a Top Down game fires one shot at the dummy and leaves the pointer free",
+            "a click in a game without a first person camera fires one shot at the dummy and leaves the pointer free",
             before == 100 && health() == 75 && ammo == 11 && !view.isPointerCaptured,
             "health \(before ?? -1) -> \(health() ?? -1), ammo \(ammo ?? -1), captured: \(view.isPointerCaptured)")
 

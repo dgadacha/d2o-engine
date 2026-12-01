@@ -5,7 +5,7 @@
   "description": "Walk, sprint and jump, followed by an orbit camera.",
   "category": "Gameplay",
   "version": "1.0.0",
-  "availability": "available",
+  "availability": "comingSoon",
   "order": 2,
   "symbol": "figure.walk",
   "requires": {

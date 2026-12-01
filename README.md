@@ -37,8 +37,8 @@ Le projet est en cours de développement. Ce tableau dit ce qui fonctionne aujou
 | **Éditeur** | Scène, hiérarchie, inspecteur, gizmos, annuler et rétablir, sauvegarde, import de modèles `.glb` |
 | **Play** | Play, Pause et Stop dans le viewport ; la scène éditée n'est jamais touchée par le jeu |
 | **Export** | Application macOS autonome, signée pour ce Mac |
-| **Templates** | Empty 3D, First Person, Third Person et Top Down |
-| **À venir** | Prefabs, scripts TypeScript |
+| **Templates** | Empty 3D et First Person |
+| **En cours** | INFERNO, un petit FPS construit entièrement dans Hydro Studio, pour valider le template First Person |
 
 ## Démarrer
 
@@ -65,12 +65,14 @@ Puis **New Project…**, template **First Person**, et **⌘R**. Un clic dans le
 
 Un template est un projet ordinaire : il n'y a aucun code du moteur qui connaisse un template par son nom.
 
+Les templates se développent un à la fois. Chacun est validé par un vrai jeu construit dans Hydro Studio avant de passer au suivant : d'abord First Person, avec INFERNO. La stratégie est dans [`docs/PLAN.md`](docs/PLAN.md).
+
 | Template | État | Contenu |
 | --- | --- | --- |
 | Empty 3D | Disponible | Une caméra et une lumière |
 | First Person | Disponible | Un joueur en vue subjective dans une arène de test |
-| Third Person | Disponible | Un personnage suivi par une caméra orbitale |
-| Top Down | Disponible | Un personnage vu de dessus, qui vise le pointeur |
+| Third Person | Coming Soon | Un personnage suivi par une caméra orbitale, mis de côté |
+| Top Down | Coming Soon | Un personnage vu de dessus, qui vise le pointeur, mis de côté |
 | Platformer | Coming Soon | |
 | Isometric | Coming Soon | |
 

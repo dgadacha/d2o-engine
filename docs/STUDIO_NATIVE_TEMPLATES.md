@@ -1,3 +1,5 @@
+> Note du 2026-12-01 : les templates se développent désormais un à la fois, chacun validé par un vrai jeu (voir la stratégie dans `docs/PLAN.md`). Seuls Empty 3D et First Person sont disponibles ; Third Person et Top Down sont repassés en « Coming Soon », sans rien supprimer. Ce document reste la référence de ce que chaque template devra être.
+
 # D2O Studio — Native Game Templates
 
 Version 3 — Remplace la v2 : Empty 3D est réintégré au MVP, sans démo dédiée.

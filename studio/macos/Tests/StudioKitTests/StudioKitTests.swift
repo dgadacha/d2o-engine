@@ -168,9 +168,9 @@ final class ProjectTests: XCTestCase {
         XCTAssertEqual(shipped.issues, [])
         XCTAssertEqual(
             shipped.templates.map(\.id), ["empty-3d", "first-person", "third-person", "top-down", "platformer", "isometric"])
-        XCTAssertTrue(shipped.available.contains { $0.id == "empty-3d" })
-        // Platformer and Isometric are announced, never selectable.
-        XCTAssertFalse(shipped.available.contains { ["platformer", "isometric"].contains($0.id) })
+        // Only Empty 3D and First Person while First Person is being
+        // validated. The others are announced, never selectable.
+        XCTAssertEqual(shipped.available.map(\.id), ["empty-3d", "first-person"])
         for template in shipped.available {
             XCTAssertEqual(ProjectVerifier.problems(in: try XCTUnwrap(template.projectURL)), [], template.id)
         }

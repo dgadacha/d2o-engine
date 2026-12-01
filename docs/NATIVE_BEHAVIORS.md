@@ -1,4 +1,6 @@
 > Note du 2026-12-01 : les identifiants publics des comportements s'écrivent désormais `hydro.*` (Hydro est le nom public du moteur) ; les exemples `d2o.*` ci-dessous datent d'avant. Les anciens identifiants restent lus.
+>
+> Note du 2026-12-01 : seuls les comportements dont un FPS complet a besoin sont développés, au fil de la création d'INFERNO (voir la stratégie dans `docs/PLAN.md`). Ceux qui ne servent qu'aux templates mis de côté sont suspendus.
 
 # D2O Studio --- Native Behaviors
 

@@ -1,13 +1,96 @@
-# Plan d'implémentation — D2O Engine et D2O Studio
+# Plan d'implémentation — Hydro Engine et Hydro Studio
 
-Références, de la plus prioritaire à la moins prioritaire : `docs/NATIVE_BEHAVIORS.md` (comportements natifs), `docs/STUDIO_NATIVE_TEMPLATES.md` (templates et jeux vitrines du MVP), `docs/STUDIO_MAC_FIRST_UI_UX.md` (éditeur, UI/UX, plateformes), `docs/CAHIER_DES_CHARGES.md` (moteur ; son jeu « Project Island » est hors périmètre de cette livraison). Décisions dans `docs/adr/`, vérifications exécutées dans `docs/STATUS.md`.
+Références, de la plus prioritaire à la moins prioritaire : la stratégie ci-dessous, `docs/NATIVE_BEHAVIORS.md` (comportements natifs), `docs/STUDIO_NATIVE_TEMPLATES.md` (templates et jeux vitrines), `docs/STUDIO_MAC_FIRST_UI_UX.md` (éditeur, UI/UX, plateformes), `docs/CAHIER_DES_CHARGES.md` (moteur ; son jeu « Project Island » est hors périmètre). Décisions dans `docs/adr/`, vérifications exécutées dans `docs/STATUS.md`.
 
 Règles de conduite :
 
 - macOS ARM64 d'abord (ADR 0003). Windows est compilé et testé par la CI, sans bloquer ;
 - un jalon se termine sur un résultat réel, reproductible, avec tests verts ;
 - une case n'est cochée que si la vérification figure dans `docs/STATUS.md` ;
-- pas d'écran factice, pas d'API vide.
+- pas d'écran factice, pas d'API vide ;
+- un jeu se construit dans Hydro Studio. Une limite de Studio ne se contourne jamais en modifiant à la main les fichiers du jeu : elle devient un besoin, puis une amélioration générique proposée et acceptée avant d'être faite ;
+- toute fonctionnalité est générique, modulaire, réutilisable et indépendante des templates. Aucun code propre à un jeu de démonstration dans le moteur, aucun nom de template dans son code ;
+- chaque template profite de ce que les précédents ont apporté ;
+- la qualité, la stabilité, l'ergonomie et les performances passent avant le nombre de fonctionnalités.
+
+## Stratégie depuis le 2026-12-01 : un template à la fois
+
+Les templates ne se développent plus en parallèle. Chacun est validé par la création d'un vrai jeu dans Hydro Studio avant de passer au suivant. Aucun travail sur le template suivant ne commence sans la validation explicite du précédent.
+
+Ordre :
+
+1. **Empty 3D** : la fondation commune du moteur et de l'éditeur.
+2. **First Person** : INFERNO, un petit FPS inspiré de DOOM (1993).
+3. **Third Person** : STARHOP.
+4. **Top Down** : ZOMBLAST.
+5. **Platformer et Isometric** : plus tard.
+
+Priorités tant que First Person n'est pas validé : la stabilité du moteur ; la qualité et l'ergonomie de Studio ; les fonctionnalités communes ; le First Person Controller et ses presets ; les comportements natifs nécessaires à un FPS complet ; la sauvegarde, le mode Play et l'export autonome ; les performances.
+
+### Méthode, pour chaque template
+
+1. Développer le template et les fonctionnalités natives nécessaires.
+2. Les tester dans Hydro Studio.
+3. Créer un vrai jeu avec ce template. L'utilisateur le construit lui-même dans Studio, guidé étape par étape, avec les seules fonctionnalités réellement disponibles.
+4. Relever les limites, les bugs et les problèmes d'ergonomie rencontrés.
+5. Améliorer le moteur et l'éditeur en conséquence, par des fonctions génériques, chacune après accord.
+6. Reprendre la création du jeu.
+7. Tester les performances, la stabilité, la sauvegarde et l'export autonome.
+8. Documenter les fonctionnalités.
+9. Attendre la validation de l'utilisateur avant le template suivant.
+
+### Étape 0 — Recentrage (2026-12-01)
+
+- [x] Third Person et Top Down repassés en « Coming Soon » : visibles, non sélectionnables. Leurs projets, aperçus, comportements et générateur (`tools/gen_templates.py`) restent dans le dépôt.
+- [x] Auto-test de Studio : les 13 contrôles de Third Person et Top Down sont coupés par un interrupteur (`setAsideTemplateChecks` dans `studio/macos/App/SelfTest.swift`). Le contrôle de l'arme, générique, passe de Top Down à Empty 3D. La liste des templates disponibles est vérifiée exactement, dans l'auto-test et dans les tests Swift.
+- [x] Tests du moteur conservés en entier, y compris ceux de Third Person Camera, Top Down Camera et Aim Controller : ce code reste compilé et embarqué dans les jeux exportés. Le test de format des scènes livrées garde les scènes Third Person et Top Down, pour qu'elles restent lisibles.
+- [x] Suite active passée : format, clippy, 215 tests Rust, 85 tests Swift, build release, auto-test 134 sur 134. Résultats dans `docs/STATUS.md`.
+
+### Phase 1 — Empty 3D, la fondation
+
+Empty 3D n'a pas de jeu associé. Critère de validation : depuis Empty 3D, l'utilisateur construit une salle éclairée (sol, murs, un modèle `.glb`, une caméra), fait Play, sauvegarde, rouvre le projet, exporte le jeu et le lance.
+
+Limites déjà relevées dans le code, à confirmer pendant cette construction : une seule sorte de lumière (directionnelle), sans réglage de la lumière ambiante ; pas d'aimantation à la grille ; pas de copier-coller ; une couleur par primitive, sans texture ; seul l'import `.glb`.
+
+- [ ] Construction de la salle, guidée pas à pas
+- [ ] Améliorations génériques retenues, une à une
+- [ ] Performances, stabilité, sauvegarde, export autonome
+- [ ] Documentation
+- [ ] Validation par l'utilisateur
+
+### Phase 2 — First Person et INFERNO
+
+Déjà là : First Person Controller et ses cinq presets, Weapon à tir instantané, Health, Death Action, Follow Target, Contact Damage, Collectible, Interactable, Kill Zone, Checkpoint, Score, Timer, liaisons événement → action, duplication avec remappage des références, export autonome.
+
+Périmètre d'INFERNO : une carte de trois ou quatre salles, une arme à tir instantané, 10 à 20 ennemis au corps à corps placés à la main, des soins, une porte, une sortie, la santé et les munitions à l'écran, la victoire, la défaite et Restart. Assets originaux.
+
+Bloquants d'une partie complète, à développer avant la création, chacun après accord :
+
+- [ ] Interface de jeu minimale : santé et munitions à l'écran, réticule, message de fin. Le moteur n'affiche aujourd'hui aucun texte en jeu (`bevy_ui` n'est pas compilé).
+- [ ] Fin de partie et redémarrage : aucune action ne relance la scène.
+
+À confirmer pendant la création : le son (`bevy_audio` n'est pas compilé) ; une réserve de munitions et leur ramassage ; une action pour activer ou désactiver un objet (une porte passe aujourd'hui par Death Action) ; une arme visible, placée en enfant de la caméra ; une attaque à distance pour les ennemis ; le coût de 20 à 30 ennemis, à mesurer.
+
+- [ ] Bloquants développés et testés dans Studio
+- [ ] Création d'INFERNO, guidée, avec ses améliorations génériques
+- [ ] Performances, stabilité, sauvegarde, export autonome
+- [ ] Documentation
+- [ ] Validation du template First Person par l'utilisateur
+
+### Suspendu
+
+- Templates Third Person, Top Down, Platformer et Isometric.
+- Third Person Camera, Top Down Camera et Aim Controller : toujours dans Add Component et testés, sans nouveau développement.
+- B5b (prefabs, Spawner, projectiles) et B7 (API TypeScript) : repris seulement si la création d'un jeu en montre le besoin.
+- Moving Platform.
+- Optimisation de la horde : d'abord mesurer au nombre réel d'ennemis d'INFERNO.
+- Campagne Windows.
+
+### Réactiver un template mis de côté
+
+1. `"availability": "available"` dans son `template.json`.
+2. Pour Third Person et Top Down, `setAsideTemplateChecks = true` dans `studio/macos/App/SelfTest.swift`.
+3. Les listes attendues dans `testShippedTemplatesAreAllValid` (`studio/macos/Tests/StudioKitTests/StudioKitTests.swift`) et dans le contrôle des templates embarqués de l'auto-test.
 
 ## Socle moteur déjà en place
 
@@ -72,6 +155,8 @@ Règles de conduite :
 - [ ] Import d'images et d'audio, identifiants d'assets : avec les systèmes qui s'en servent
 
 ## Templates et mode Play — plan validé le 2026-11-30, T1 fait
+
+Historique. Pour la suite, la stratégie du 2026-12-01 en tête de ce fichier fait foi.
 
 Source : `docs/STUDIO_NATIVE_TEMPLATES.md` (version 3). Quatre templates au MVP : Empty 3D, First Person, Third Person, Top Down. Platformer et Isometric visibles, désactivés, « Coming Soon ». Trois jeux vitrines construits ensuite par l'utilisateur, guidé pas à pas : INFERNO, STARHOP, ZOMBLAST.
 
@@ -175,6 +260,8 @@ Chacun se termine par des tests, l'auto-test de Studio, une vérification dans l
 - [x] **Hydro** (2026-12-01, `docs/HYDRO_REBRANDING.md`). Hydro devient le nom public, D2O reste le nom de code et celui du dépôt. Nom de l'app, exécutable, identifiant de l'app, identifiants des composants (`hydro.*`), jeux exportés, docs et logos passent à Hydro ; l'orange devient le bleu glacier. Migrations : préférences de D2O Studio reprises une fois, anciens jeux exportés reconnus, anciens identifiants `d2o.*` encore lus. Règle pour la suite : le SDK TypeScript (B7) sera `@hydro/sdk`, avec le namespace `hydro` ; une extension de fichier Hydro viendra avec un vrai format de package.
 - [x] **Palette native de Hydro Studio** (2026-12-01, `docs/HYDRO_STUDIO_COLOR_PALETTE.md`). Couleurs sémantiques de macOS centralisées dans `Tokens.swift`, accent choisi dans macOS (aucun accent propre à l'app), sélection native, couleurs d'état système, contour de sélection du viewport à l'accent (ABI 6). Le texte secondaire est assombri en thème clair pour tenir le contraste AA. Essayé puis retiré : le navigateur en barre latérale native, invérifiable par les captures de l'auto-test et qui décalait la mesure des panneaux.
 - [x] **B5a — Follow Target et mesures** (2026-12-01). Poursuite en ligne droite par le Character Motor, cible nommée ou joueur le plus proche, cible morte ou disparue ignorée. Mesures à 100, 500 et 1000 poursuivants dans `docs/behaviors/follow-target.md` : 9, 41 et 87 ms par pas, coût de la horde serrée.
+B5b, B6, B7 et B8 ci-dessous sont remplacés par la stratégie du 2026-12-01 : ce qui en est nécessaire à INFERNO est repris dans la phase 2, le reste est suspendu.
+
 - [ ] **B5b — Prefabs, Spawner, projectiles.** Prefabs avec overrides et remappage des références, Spawner, Projectile et Weapon en mode projectile. Format de fichier à décider (nom public Hydro).
 - [ ] **B6 — Monde et interface de jeu.** Moving Platform avec transport du personnage, UI Text et Button, liaison au HUD, Audio Source, action de redémarrage de scène. Animator si le pipeline d'import le permet, sinon reporté et dit.
 - [ ] **B7 — API TypeScript.** Mesure et audit de la VM, API typée générée depuis le registre, scripts reliés aux objets, propriétés exposées dans l'inspecteur.

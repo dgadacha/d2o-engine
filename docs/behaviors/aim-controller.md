@@ -2,6 +2,8 @@
 
 Identifiant : `hydro.aim_controller`, version 1. Catégorie : Movement.
 
+Développement suspendu depuis le 2026-12-01, avec les templates Third Person et Top Down (« Coming Soon ») : le composant reste disponible et testé.
+
 Tourne l'objet autour de la verticale vers l'endroit qu'il vise. Il ne déplace rien. Il ne cohabite pas avec le First Person Controller, qui tourne déjà son personnage avec la vue.
 
 ## Propriétés
